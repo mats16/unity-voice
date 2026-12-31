@@ -1,0 +1,7 @@
+.build/
+.swiftpm/
+.DS_Store
+decisions.tsv
+Unity Voice.app/
+univo.app/
+__pycache__/

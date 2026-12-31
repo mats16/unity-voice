@@ -1,0 +1,69 @@
+import Foundation
+import Testing
+import VoiceCore
+import AVFoundation
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["VOICE_TEST_AUDIO"] != nil))
+func japaneseAudio() async throws {
+    let path = try #require(ProcessInfo.processInfo.environment["VOICE_TEST_AUDIO"])
+    let text = try await Transcriber.transcribe(URL(filePath: path))
+    print(text)
+    #expect(text.contains("明日"))
+    #expect(text.contains("時"))
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["VOICE_TEST_AUDIO"] != nil))
+func silence() async throws {
+    let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".caf")
+    defer { try? FileManager.default.removeItem(at: url) }
+    let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 16000, channels: 1))
+    let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 32000))
+    buffer.frameLength = 32000
+    buffer.floatChannelData![0].update(repeating: 0, count: 32000)
+    let output = try AVAudioFile(forWriting: url, settings: format.settings)
+    try output.write(from: buffer)
+    output.close()
+    await #expect(throws: SpeechError.noSpeech) { try await Transcriber.transcribe(url) }
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["VOICE_TEST_PROFILE"] != nil && ProcessInfo.processInfo.environment["VOICE_TEST_AUDIO"] != nil))
+func formattedSpeech() async throws {
+    let env = ProcessInfo.processInfo.environment
+    let profile = try #require(env["VOICE_TEST_PROFILE"])
+    let path = try #require(env["VOICE_TEST_AUDIO"])
+    let gateway = Gateway(profile: profile, model: Gateway.recommendedModel, effort: Gateway.recommendedEffort)
+    for _ in 0..<5 {
+        let start = DispatchTime.now().uptimeNanoseconds
+        let text = try await Transcriber.transcribe(URL(filePath: path))
+        let recognized = DispatchTime.now().uptimeNanoseconds
+        let output = try await gateway.format(text)
+        let finished = DispatchTime.now().uptimeNanoseconds
+        print("Speech \((recognized - start) / 1_000_000) ms + Gateway \((finished - recognized) / 1_000_000) ms = \((finished - start) / 1_000_000) ms | \(text) → \(output.text)")
+        #expect(output.text.contains("明日"))
+        #expect(output.text.contains("4時"))
+        #expect(!output.text.contains("3時"))
+        #expect(!output.text.contains("いや"))
+        #expect(!output.text.contains("えーと"))
+    }
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["VOICE_TEST_ENGLISH"] != nil))
+func englishAudio() async throws {
+    let path = try #require(ProcessInfo.processInfo.environment["VOICE_TEST_ENGLISH"])
+    let text = try await Transcriber.transcribe(URL(filePath: path), locale: Locale(identifier: "en_US"))
+    print(text)
+    #expect(text.lowercased().contains("tomorrow"))
+    #expect(text.lowercased().contains("meeting"))
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["VOICE_TRANSLATION_PROFILE"] != nil))
+func translateCorrectedQuestion() async throws {
+    let profile = try #require(ProcessInfo.processInfo.environment["VOICE_TRANSLATION_PROFILE"])
+    let gateway = Gateway(profile: profile, model: Gateway.recommendedModel, effort: Gateway.recommendedEffort,
+                          target: Locale(identifier: "en_US"))
+    let result = try await gateway.format("来週の火曜、じゃなくて、水曜の午後は空いていますか？")
+    print(result.text)
+    #expect(result.text.contains("Wednesday"))
+    #expect(!result.text.contains("Tuesday"))
+    #expect(result.text.contains("?"))
+}
