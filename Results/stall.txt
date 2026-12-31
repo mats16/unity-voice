@@ -1,0 +1,5 @@
+Analysis of sampling VoiceBench (pid 24832) every 1 millisecond
+Date/Time:       2026-12-31 18:38:45.066 +0900
+Launch Time:     2026-12-31 18:37:24.120 +0900
+    +                 797 closure #1 in closure #1 in closure #3 in cli(_:body:seconds:)  (in VoiceBench) + 304  [0x104fbda98]  Gateway.swift:59
+    +                   797 -[NSConcreteTask waitUntilExit]  (in Foundation) + 332  [0x19117bb30]
