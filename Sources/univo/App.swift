@@ -118,7 +118,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
     var microphone = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
     var resultTitle = "音声入力"
     private var work: Task<Void, Never>?
-    private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+    let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+    private var updateRelaunchPending = false
     private let start = NSMenuItem(title: "", action: #selector(dictate), keyEquivalent: "")
     private let translateItem = NSMenuItem(title: "", action: #selector(translate), keyEquivalent: "")
     private let discard = NSMenuItem(title: "キャンセル", action: #selector(cancel), keyEquivalent: "")
@@ -505,16 +506,38 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
     }
     @objc func checkForUpdates() {
         guard canCheckForUpdates else { return }
+        item.button?.title = ""
+        item.button?.toolTip = nil
         updates.checkForUpdates(nil)
     }
     func updaterShouldRelaunchApplication(_ updater: SPUUpdater) -> Bool {
+        allowUpdateRestart()
+    }
+    func updaterWillRelaunchApplication(_ updater: SPUUpdater) {
+        updateRelaunchPending = true
+    }
+    func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: Error?) {
+        updateRelaunchPending = false
+    }
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        // Sparkle asks macOS to quit asynchronously. Recording may have started since the first check.
+        if updateRelaunchPending && !allowUpdateRestart() { return .terminateCancel }
+        return .terminateNow
+    }
+    private func allowUpdateRestart() -> Bool {
         guard safeToUpdate else {
             message = "処理中のため再起動を見送りました。準備済みのアップデートは univo の終了時に適用されます。"
+            item.button?.imagePosition = .imageLeading
+            item.button?.title = "終了時に更新"
+            item.button?.toolTip = message
             return false
         }
         return true
     }
-    @objc func quit() { NSApp.terminate(nil) }
+    @objc func quit() {
+        updateRelaunchPending = false
+        NSApp.terminate(nil)
+    }
     func applicationWillTerminate(_ notification: Notification) { cancelSignIn(); cancel() }
     @objc func cancel() {
         switch phase {
@@ -568,6 +591,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
         practiceText = ""
         phase = .preparing(run)
         work = Task {
+            guard !Task.isCancelled else { return }
             let allowed = await AVCaptureDevice.requestAccess(for: .audio)
             guard !Task.isCancelled else { return }
             microphone = allowed

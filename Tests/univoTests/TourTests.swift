@@ -1,3 +1,4 @@
+import Sparkle
 import SwiftUI
 import Testing
 @testable import VoiceCore
@@ -27,6 +28,8 @@ import Testing
     #expect(!app.updaterShouldRelaunchApplication(updater))
     #expect(app.message.contains("再起動を見送りました"))
     #expect(app.message.contains("終了時に適用"))
+    #expect(app.item.button?.title == "終了時に更新")
+    #expect(app.applicationShouldTerminate(.shared) == .terminateNow)
     app.loginBusy = false
     app.message = ""
     app.cliState = .installing
@@ -38,6 +41,38 @@ import Testing
 // Keep temporary UserDefaults values isolated across suspension points.
 @MainActor @Suite(.serialized)
 struct AppPreferenceTests {
+    @Test func updateQuitRechecksWorkStartedAfterRelaunchApproval() throws {
+        _ = NSApplication.shared
+        let app = univo.App()
+        let updater = app.updates.updater
+        let delegate: SPUUpdaterDelegate = app
+        #expect(app.updaterShouldRelaunchApplication(updater))
+        delegate.updaterWillRelaunchApplication?(updater)
+        #expect(app.applicationShouldTerminate(.shared) == .terminateNow)
+
+        let saved = UserDefaults.standard.string(forKey: "chatGPTModel")
+        defer { UserDefaults.standard.set(saved, forKey: "chatGPTModel") }
+        app.tour = .translation
+        app.provider = .chatGPT
+        app.chatGPT = try sampleSession()
+        app.chatGPTModel = "test"
+        app.toggleRecording(.translate)
+        #expect(app.applicationShouldTerminate(.shared) == .terminateCancel)
+        #expect(app.busy)
+        app.cancel()
+        #expect(app.item.button?.title == "終了時に更新")
+        #expect(app.item.button?.toolTip?.contains("再起動を見送りました") == true)
+        #expect(app.applicationShouldTerminate(.shared) == .terminateNow)
+
+        app.loginBusy = true
+        #expect(app.applicationShouldTerminate(.shared) == .terminateCancel)
+        app.loginBusy = false
+        app.cliState = .installing
+        #expect(app.applicationShouldTerminate(.shared) == .terminateCancel)
+        delegate.updater?(updater, didFinishUpdateCycleFor: .updates, error: nil)
+        #expect(app.applicationShouldTerminate(.shared) == .terminateNow)
+    }
+
     @Test func recordingRequiresTheSelectedProviderToBeReady() throws {
         _ = NSApplication.shared
         let app = univo.App()
