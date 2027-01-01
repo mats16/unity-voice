@@ -29,4 +29,4 @@ python3 .agents/skills/release-univo-app/scripts/publish.py "$dir"
 python3 .agents/skills/release-univo-app/scripts/publish.py "$dir" --publish
 ```
 
-If publishing is interrupted, inspect the remote tag and release before retrying. For an existing release, run the same script with `--verify-live` to compare the public feed and ZIP with the verified local files. Do not publish again. Report the release URL, commit, version, build, signature and download checks, and which in-app update paths you exercised.
+If publishing is interrupted, inspect the remote tag and release before retrying. To recheck a published release, use the matching commit and build directory. Run the same script with `--verify-live` to compare the tagged feed and ZIP with the local files. For the latest release it also checks the feed URL that the app uses. Do not publish again. Report the release URL, commit, version, build, signature and download checks, and which in-app update paths you exercised.

@@ -73,12 +73,11 @@ def main():
                     "Wrong repository")
             require(head in output("git", "ls-remote", "--heads", "origin").split(), "Push HEAD first")
             require(not output("git", "ls-remote", "origin", f"refs/tags/{tag}"), "Tag exists")
-            releases = json.loads(output("gh", "release", "list", "-R", REPO, "--limit", "100",
-                                         "--json", "tagName,isLatest"))
-            require(all(r["tagName"] != tag for r in releases), "Release or draft exists")
-            latest = next((r["tagName"] for r in releases if r["isLatest"]), None)
-            if releases:
-                require(latest, "Could not establish latest stable release")
+            pages = json.loads(output("gh", "api", "--paginate", "--slurp", f"repos/{REPO}/releases?per_page=100"))
+            releases = [release for page in pages for release in page]
+            require(all(r["tag_name"] != tag for r in releases), "Release or draft exists")
+            if any(not r["draft"] and not r["prerelease"] for r in releases):
+                latest = output("gh", "api", f"repos/{REPO}/releases/latest", "--jq", ".tag_name")
                 previous = output("gh", "api", f"repos/{REPO}/contents/Info.plist?ref={latest}",
                                   "-H", "Accept: application/vnd.github.raw+json")
                 previous = plistlib.loads(previous.encode())
@@ -86,14 +85,17 @@ def main():
                     require(info[key] == previous[key], f"Changed {key} since {latest}")
                 require(int(info["CFBundleVersion"]) > int(previous["CFBundleVersion"]), "Increase CFBundleVersion")
             notes = directory / f"univo-{version}.md"
-            require(notes.read_text().strip() and notes.read_text().strip() ==
-                    ET.parse(feed).findtext("channel/item/description", "").strip(), "Check release notes")
+            body = notes.read_text().strip()
+            require(body and body == ET.parse(feed).findtext("channel/item/description", "").strip(),
+                    "Check release notes")
             print(output("gh", "release", "create", tag, archive, feed, "-R", REPO, "--target", head,
                          "--title", f"univo {version}", "--notes-file", notes, "--latest"))
         if args.publish or args.verify_live:
             require(output("gh", "api", f"repos/{REPO}/commits/{tag}", "--jq", ".sha") == head, "Wrong tag")
-            for path in (feed, archive):
-                url = info["SUFeedURL"] if path == feed else f"{BASE}/download/{tag}/{path.name}"
+            downloads = [(path, f"{BASE}/download/{tag}/{path.name}") for path in (feed, archive)]
+            if args.publish or output("gh", "api", f"repos/{REPO}/releases/latest", "--jq", ".tag_name") == tag:
+                downloads.append((feed, info["SUFeedURL"]))
+            for path, url in downloads:
                 output("curl", "-fsSL", "--retry", "3", url, "-o", tmp / path.name)
                 output("cmp", path, tmp / path.name)
             print(f"Verified public downloads at {BASE}/tag/{tag}")

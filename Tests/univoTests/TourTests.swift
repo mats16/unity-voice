@@ -25,7 +25,8 @@ import Testing
     #expect(app.updaterShouldRelaunchApplication(updater) && app.message.isEmpty)
     app.loginBusy = true
     #expect(!app.updaterShouldRelaunchApplication(updater))
-    #expect(app.message.contains("アップデートを中止"))
+    #expect(app.message.contains("再起動を見送りました"))
+    #expect(app.message.contains("終了時に適用"))
     app.loginBusy = false
     app.message = ""
     app.cliState = .installing

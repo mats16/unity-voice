@@ -509,7 +509,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
     }
     func updaterShouldRelaunchApplication(_ updater: SPUUpdater) -> Bool {
         guard safeToUpdate else {
-            message = "アップデートを中止しました。処理が終わってから「アップデートを確認…」を選び直してください。"
+            message = "処理中のため再起動を見送りました。準備済みのアップデートは univo の終了時に適用されます。"
             return false
         }
         return true
