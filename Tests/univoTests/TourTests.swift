@@ -99,7 +99,7 @@ struct AppPreferenceTests {
         #expect(app.configured && app.makeRecordingRun(.translate) != nil)
     }
 
-    @Test func practiceIsIsolated() throws {
+    @Test func practiceIsIsolated() async throws {
         let workspace = try Workspace.newProfile(url: "https://demo.cloud.databricks.com")
         _ = NSApplication.shared
         let app = univo.App()
@@ -127,9 +127,9 @@ struct AppPreferenceTests {
         }
         #expect((practice.provider as? DatabricksProvider)?.expectedHost == workspace.host)
         #expect(practice.formatter.target?.identifier == app.targetLanguage)
-        app.deliver(practice, words: "こんにちは", output: "Hello")
+        await app.deliver(practice, words: "こんにちは", output: "Hello")
         #expect(app.practiceText == "Hello")
-        app.deliver(practice, words: "未翻訳", output: nil)
+        await app.deliver(practice, words: "未翻訳", output: nil)
         #expect(app.practiceText.isEmpty)
         app.tour = .done
         #expect(app.practiceText.isEmpty)

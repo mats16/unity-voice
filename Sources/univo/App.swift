@@ -618,17 +618,18 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
                 do { result = try await run.formatter.format(words, using: run.provider) }
                 catch {
                     guard !Task.isCancelled else { return }
-                    deliver(run, words: words, output: nil)
+                    await deliver(run, words: words, output: nil)
                     throw error
                 }
                 try Task.checkCancellation()
-                deliver(run, words: words, output: result.text)
+                await deliver(run, words: words, output: result.text)
+                try Task.checkCancellation()
                 phase = .idle
             } catch { if !Task.isCancelled { fail(error) } }
         }
     }
 
-    func deliver(_ run: RecordingRun, words: String, output: String?) {
+    func deliver(_ run: RecordingRun, words: String, output: String?) async {
         switch run.delivery {
         case .practice:
             practiceText = output ?? ""
@@ -637,7 +638,9 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
             latest = output ?? words
             resultTitle = output == nil ? "文字起こし" : run.mode.title
             guard let output else { pane = .result; return }
-            switch target?.insert(output) ?? .unavailable {
+            let insertion = await target?.insert(output) ?? .unavailable
+            guard !Task.isCancelled else { return }
+            switch insertion {
             case .inserted:
                 message = "入力しました。"
                 return

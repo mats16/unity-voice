@@ -29,6 +29,9 @@ struct InsertionTests {
             let result = await target.insert("日本語🍎\n次の行")
             #expect(result == .inserted)
             #expect(attribute(field, kAXValueAttribute) as? String == "a日本語🍎\n次の行d")
+            let moved = await target.insert("重複")
+            #expect(moved == .unavailable)
+            #expect(attribute(field, kAXValueAttribute) as? String == "a日本語🍎\n次の行d")
             return
         }
         Issue.record("入力欄を取得できませんでした")

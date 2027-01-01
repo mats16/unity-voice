@@ -46,16 +46,36 @@ struct Destination {
 
     enum Insertion { case inserted, unavailable, unconfirmed }
 
-    func insert(_ text: String) -> Insertion {
+    func insert(_ text: String) async -> Insertion {
         var writable = DarwinBoolean(false)
         let key = kAXSelectedTextAttribute as CFString
         guard AXUIElementIsAttributeSettable(field, key, &writable) == .success, writable.boolValue else { return .unavailable }
+        // WebKit and Chromium can accept AXSelectedText writes without changing the editor.
+        var attributes: CFArray?
+        AXUIElementCopyAttributeNames(field, &attributes)
+        let web = (attributes as? [String])?.contains(kAXDOMIdentifierAttribute as String) == true
         guard let now = Self.capture(), now.pid == pid, CFEqual(now.field, field),
               now.selection == selection else { return .unavailable }
-        guard AXUIElementSetAttributeValue(field, key, text as CFString) == .success,
-              let after = Self.capture(), after.pid == pid, CFEqual(after.field, field),
-              after.selection.location == selection.location + text.utf16.count,
-              after.selection.units.isEmpty else { return .unconfirmed }
-        return .inserted
+        if web {
+            guard let down = CGEvent(keyboardEventSource: nil, virtualKey: 0xff, keyDown: true),
+                  let up = CGEvent(keyboardEventSource: nil, virtualKey: 0xff, keyDown: false) else { return .unavailable }
+            down.flags = []
+            up.flags = []
+            let units = Array(text.utf16)
+            down.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
+            down.postToPid(pid)
+            up.postToPid(pid)
+        } else if AXUIElementSetAttributeValue(field, key, text as CFString) != .success {
+            return .unconfirmed
+        }
+
+        let end = selection.location + text.utf16.count
+        for _ in 0..<(web ? 8 : 1) {
+            if web { try? await Task.sleep(for: .milliseconds(25)) }
+            guard !Task.isCancelled, let after = Self.capture(), after.pid == pid,
+                  CFEqual(after.field, field) else { return .unconfirmed }
+            if after.selection.location == end && after.selection.units.isEmpty { return .inserted }
+        }
+        return .unconfirmed
     }
 }
