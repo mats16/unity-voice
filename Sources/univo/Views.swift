@@ -106,7 +106,7 @@ struct SettingsView: View {
             SettingRow("音声入力", "一度押して話し、もう一度押して入力します。") {
                 ShortcutPicker(app: app, mode: .dictate)
             }
-            SettingRow("翻訳", "音声入力キーと Shift を一緒に押します。") {
+            SettingRow("翻訳", "Shift を押しながら音声入力キーを押します。") {
                 ShortcutPicker(app: app, mode: .translate)
             }
         }

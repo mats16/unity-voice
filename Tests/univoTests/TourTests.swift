@@ -269,6 +269,9 @@ struct AppPreferenceTests {
         app.databricksRoute = .workspaces
         app.tour = nil
         try await snapshot("settings")
+        app.shortcutStyle = .capsLock
+        try await snapshot("settings-caps-lock")
+        app.shortcutStyle = .fn
         app.pane = .result
         try await snapshot("result-empty")
         app.resultTitle = "翻訳"

@@ -172,7 +172,7 @@ struct LoginView: View {
         } else if app.profiles.isEmpty {
             VStack(spacing: 8) {
                 Image(systemName: "tray").font(.title2).foregroundStyle(.secondary).accessibilityHidden(true)
-                Text("保存済みのワークスペースがありません").font(.callout.weight(.medium))
+                Text("表示できるプロファイルがありません").font(.callout.weight(.medium))
                 Button("ワークスペース URL でログイン") { app.showWorkspaceURL() }.buttonStyle(ContinueButton())
             }
             .frame(maxWidth: .infinity).padding(.vertical, 16)
