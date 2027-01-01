@@ -4,22 +4,91 @@ public struct Workspace: Codable, Hashable, Sendable {
     public let name: String
     public let host: String
 
+    init(name: String, host: String) {
+        self.name = name
+        if let (hostname, id) = try? Self.destination(host) {
+            self.host = "https://" + hostname + (id.map { "?w=" + $0 } ?? "")
+        } else {
+            self.host = host
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(name: fields.decode(String.self, forKey: .name), host: fields.decode(String.self, forKey: .host))
+    }
+
     public func matches(_ profiles: [Workspace]) -> Bool {
         profiles.filter { $0.name == name } == [self]
     }
 
     public static func profiles() async throws -> [Workspace] {
+        try await connections().map(\.workspace)
+    }
+
+    @MainActor public static func clearTokens() {
+        DatabricksTokenCache.shared.clear()
+    }
+
+    static func connections() async throws -> [(workspace: Workspace, oauth: Bool)] {
         let env = ProcessInfo.processInfo.environment
         let config = env["DATABRICKS_CONFIG_FILE"] ?? (env["HOME"] ?? NSHomeDirectory()) + "/.databrickscfg"
-        guard FileManager.default.fileExists(atPath: (config as NSString).expandingTildeInPath) else { return [] }
-        struct List: Decodable { let profiles: [Workspace]? }
+        let path = (config as NSString).expandingTildeInPath
+        guard await DatabricksTokenCache.shared.checkConfig(path) else { return [] }
         let data = try await cli(["auth", "profiles", "--skip-validate"])
-        return (try JSONDecoder().decode(List.self, from: data).profiles ?? []).filter {
-            $0.host.hasPrefix("https://") && !$0.host.hasPrefix("https://accounts.")
+        return try connections(from: data)
+    }
+
+    private static func routingID(_ parts: URLComponents, explicit: String? = nil, pasted: Bool = false) throws -> String? {
+        let items = parts.queryItems ?? []
+        let routing = items.filter { ["o", "w", "workspace_id"].contains($0.name) }
+        var ids = Set(routing.map { $0.value ?? "" })
+        if let explicit, !explicit.isEmpty { ids.insert(explicit) }
+        guard pasted || (routing.count == items.count && parts.fragment == nil && (parts.path.isEmpty || parts.path == "/")),
+              ids.count <= 1, ids.allSatisfy({ $0.wholeMatch(of: /[0-9]+/) != nil && (Int64($0) ?? 0) > 0 }) else {
+            throw VoiceError("URL とワークスペース ID を確認してください。")
+        }
+        return ids.first
+    }
+
+    static func connections(from data: Data) throws -> [(workspace: Workspace, oauth: Bool)] {
+        struct Profile: Decodable {
+            let name: String
+            let host, workspace_id, auth_type: String?
+        }
+        struct List: Decodable { let profiles: [Profile]? }
+        return (try JSONDecoder().decode(List.self, from: data).profiles ?? []).compactMap { profile in
+            guard let raw = profile.host, raw.hasPrefix("https://"), !raw.hasPrefix("https://accounts."),
+                  var parts = URLComponents(string: raw) else { return nil }
+            do {
+                parts.query = try routingID(parts, explicit: profile.workspace_id).map { "w=" + $0 }
+            } catch { return nil }
+            guard let host = parts.string else { return nil }
+            return (Workspace(name: profile.name, host: host), profile.auth_type == "databricks-cli")
         }
     }
 
-    public static func newProfile(url: String) throws -> Workspace {
+    func accessToken(rejecting rejected: String?) async throws -> String {
+        if rejected != nil { try await validateOAuthProfile() }
+        return try await DatabricksTokenCache.shared.token(for: self, rejecting: rejected, load: fetchToken)
+    }
+
+    private func fetchToken(refresh: Bool) async throws -> DatabricksToken {
+        let arguments = ["auth", "token", "--profile", name] + (refresh ? ["--force-refresh"] : [])
+        let token = try DatabricksToken(await cli(arguments))
+        try Task.checkCancellation()
+        try await validateOAuthProfile()
+        return token
+    }
+
+    private func validateOAuthProfile() async throws {
+        let current = try await Self.connections().filter { $0.workspace.name == name }
+        guard current.count == 1, current.first?.workspace == self, current.first?.oauth == true else {
+            throw VoiceError("接続先が変更されました。プロファイルを選び直してください。")
+        }
+    }
+
+    static func destination(_ url: String, pasted: Bool = false) throws -> (host: String, id: String?) {
         let suffixes = [".cloud.databricks.com", ".gcp.databricks.com", ".azuredatabricks.net",
                         ".cloud.databricks.us", ".databricks.azure.us", ".databricks.azure.cn"]
         guard let parts = URLComponents(string: url.trimmingCharacters(in: .whitespacesAndNewlines)),
@@ -30,11 +99,12 @@ public struct Workspace: Codable, Hashable, Sendable {
               suffixes.contains(where: host.hasSuffix) else {
             throw VoiceError("https:// で始まる Databricks ワークスペースの URL を入力してください。")
         }
-        let ids = Set((parts.queryItems ?? []).filter { ["o", "w", "workspace_id"].contains($0.name) }.map { $0.value ?? "" })
-        guard ids.count <= 1, ids.allSatisfy({ (Int64($0) ?? 0) > 0 }) else {
-            throw VoiceError("URL のワークスペース ID を確認してください。")
-        }
-        let address = "https://" + host + (ids.first.map { "?w=" + $0 } ?? "")
+        return (host, try routingID(parts, pasted: pasted))
+    }
+
+    public static func newProfile(url: String) throws -> Workspace {
+        let (host, id) = try destination(url, pasted: true)
+        let address = "https://" + host + (id.map { "?w=" + $0 } ?? "")
         let name = "univo-\(host.prefix(while: { $0 != "." }))-\(UUID().uuidString.prefix(8))"
         return Workspace(name: name, host: address)
     }
@@ -44,7 +114,9 @@ public struct Workspace: Codable, Hashable, Sendable {
     }
 
     public func login() async throws {
+        await Self.clearTokens()
         _ = try await cli(loginArguments, seconds: 185)
+        await Self.clearTokens()
     }
 }
 
@@ -90,6 +162,9 @@ private func cli(_ arguments: [String], body: Data? = nil, host: String? = nil, 
                     try input.fileHandleForWriting.close()
                     let data = try output.fileHandleForReading.readToEnd() ?? Data()
                     guard exited.wait(timeout: .now() + 2) == .success, process.terminationStatus == 0 else {
+                        if arguments.starts(with: ["auth", "token"]) {
+                            throw VoiceError("Databricks の認証情報を取得できません。接続を確認してログインし直してください。")
+                        }
                         if arguments.starts(with: ["auth", "login"]) {
                             throw VoiceError("ログインが完了しませんでした。URL とブラウザの認証を確認してください。")
                         }
@@ -322,12 +397,23 @@ public struct Gateway: Sendable {
         try Task.checkCancellation()
         switch backend {
         case .chatGPT(let session): return try await session.respond(request(words))
-        case let .databricks(profile, expectedHost):
-            if expectedHost != nil { try await validateDestination(Workspace.profiles()) }
-            let data = try await cli(["api", "post", "/ai-gateway/mlflow/v1/responses",
-                                      "--profile", profile, "--json", "@/dev/stdin"], body: request(words), host: expectedHost)
+        case let .databricks(profile, _):
+            let body = try request(words)
+            let matches = try await Workspace.connections().filter { $0.workspace.name == profile }
+            try validateDestination(matches.map(\.workspace))
+            guard matches.count == 1, let (workspace, oauth) = matches.first else {
+                throw VoiceError("Databricks のプロファイルを選び直してください。")
+            }
+            let data: Data
+            if oauth {
+                data = try await DatabricksHTTP.post(workspace: workspace, body: body, token: workspace.accessToken)
+            } else {
+                data = try await cli(["api", "post", "/ai-gateway/mlflow/v1/responses",
+                                      "--profile", profile, "--json", "@/dev/stdin"], body: body, host: workspace.host)
+            }
             try Task.checkCancellation()
-            return try Self.parse(data)
+            do { return try Self.parse(data) }
+            catch is DecodingError { throw VoiceError("Databricks の応答を読み取れませんでした。") }
         }
     }
 }

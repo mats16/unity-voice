@@ -63,7 +63,11 @@ ChatGPT のブラウザ認証では、この Mac の `127.0.0.1` で認証結果
 
 Databricks ではワークスペース側の記録設定と課金が適用されます。プロファイル名と接続先 URL を保存します。接続先が変わった場合や旧版でプロファイル名だけを保存していた場合は、プロファイルを選び直してください。
 
-Databricks のブラウザ認証にはクライアント ID `databricks-cli` を使います。プロファイルの保存先は標準の `~/.databrickscfg` です。`DATABRICKS_CONFIG_FILE` を指定した場合はそのファイルを使います。OAuth の認証情報は[公式 CLI の標準機能](https://docs.databricks.com/aws/en/dev-tools/cli/authentication)で管理し、macOS では既定でキーチェーンに保存します。アプリは Databricks トークンのコピーを保持しません。
+Databricks のブラウザ認証にはクライアント ID `databricks-cli` を使います。プロファイルの保存先は標準の `~/.databrickscfg` です。`DATABRICKS_CONFIG_FILE` を指定した場合はそのファイルを使います。OAuth の認証情報は[公式 CLI の標準機能](https://docs.databricks.com/aws/en/dev-tools/cli/authentication)で管理し、macOS では既定でキーチェーンに保存します。
+
+`auth_type = databricks-cli` の場合、univo は CLI から取得したアクセストークンで、選択したワークスペースに HTTPS で直接送信します。プロファイルとワークスペース ID を含む接続先ごとに、整文と翻訳で同じトークンを有効期限の5分前まで（期限不明なら60秒間）再利用します。univo はトークンをメモリ内だけで扱い、ファイルやログには書き込みません。プロファイルの切り替え、再読み込み、再ログイン、アプリ終了でキャッシュを破棄します。
+
+接続先は送信のたびに確認します。認証エラー（401）が返った場合に限り、トークンを更新して一度だけ再送します。通信断やタイムアウトでは処理が完了している可能性があるため、自動で再送しません。その他の認証方式では従来どおり CLI が送信します。
 
 ## ビルドと確認
 

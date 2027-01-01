@@ -126,6 +126,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var selected: Workspace? {
         get { confirmed.flatMap { $0.matches(profiles) ? $0 : nil } }
         set {
+            Workspace.clearTokens()
             confirmed = newValue
             UserDefaults.standard.set(newValue.flatMap { try? JSONEncoder().encode($0) }, forKey: "workspace")
         }
@@ -247,6 +248,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func activate(_ choice: Provider) {
+        Workspace.clearTokens()
         provider = choice
         showWorkspace = choice == .databricks
         UserDefaults.standard.set(choice.rawValue, forKey: "provider")
@@ -310,6 +312,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func signOut() {
         guard !busy, !loginBusy else { return }
+        Workspace.clearTokens()
         message = ""
         disconnectChatGPT()
     }
@@ -337,6 +340,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func refresh() async {
         guard provider == .databricks, !loginBusy, !busy else { return }
+        Workspace.clearTokens()
         loginBusy = true
         defer { loginBusy = false }
         guard DatabricksCLI.executable != nil else {
