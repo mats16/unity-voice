@@ -3,6 +3,12 @@ import Testing
 import VoiceCore
 import AVFoundation
 
+@MainActor @Test func missingMicrophoneDoesNotRecordFromDefaultDevice() {
+    #expect(throws: SpeechError.microphoneUnavailable) {
+        _ = try Clip(microphoneID: UUID().uuidString)
+    }
+}
+
 @Test(.enabled(if: ProcessInfo.processInfo.environment["VOICE_TEST_AUDIO"] != nil))
 func japaneseAudio() async throws {
     let path = try #require(ProcessInfo.processInfo.environment["VOICE_TEST_AUDIO"])

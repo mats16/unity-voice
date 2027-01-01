@@ -446,7 +446,7 @@ struct AppPreferenceTests {
         _ = NSApplication.shared
         let app = univo.App()
         let defaults = UserDefaults.standard
-        let saved = ["model", "effort", "chatGPTModel", "language", "workspace"].map { ($0, defaults.object(forKey: $0)) }
+        let saved = ["model", "effort", "chatGPTModel", "language", "workspace", "microphoneID"].map { ($0, defaults.object(forKey: $0)) }
         defer {
             for (key, value) in saved { defaults.set(value, forKey: key) }
         }
@@ -554,7 +554,11 @@ struct AppPreferenceTests {
         app.databricksUserName = "user@example.com"
         try await snapshot("workspace-connected")
         app.tour = nil
+        app.microphoneID = ""
         try await snapshot("settings")
+        app.microphoneID = "disconnected-test-input"
+        try await snapshot("settings-microphone-missing")
+        app.microphoneID = ""
         app.shortcutStyle = .capsLock
         try await snapshot("settings-caps-lock")
         app.shortcutStyle = .fn
