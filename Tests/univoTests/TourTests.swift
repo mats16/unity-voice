@@ -86,13 +86,16 @@ import Testing
     app.profiles = [try Workspace.newProfile(url: "https://example.cloud.databricks.com")]
     app.selected = app.profiles[0]
     app.tour = .translation
-    for failure in [CancellationError(), ChatGPTError.permission] as [any Error] {
+    let warning = ChatGPTSession.SignedOut(errorDescription: ChatGPTSession.localLogoutMessage)
+    for failure in [CancellationError(), ChatGPTError.permission, warning] as [any Error] {
         let (attempts, signal) = AsyncStream.makeStream(of: Bool.self)
         app.selectProvider(.chatGPT) { signal.yield(true); throw failure }
         for await _ in attempts { break }
         #expect(app.makeRun(.translate)?.gateway.expectedHost == app.profiles[0].host)
         #expect(univo.App().provider == .databricks)
+        #expect(app.chatGPTRestoreFailed == !(failure is ChatGPTSession.SignedOut))
     }
+    #expect(app.message == ChatGPTSession.localLogoutMessage)
     app.chatGPT = try sampleSession()
     app.selectProvider(.chatGPT)
     #expect(app.provider == .chatGPT && univo.App().provider == .chatGPT)
@@ -153,6 +156,17 @@ func renderScreens() async throws {
     app.addingWorkspace = false
     app.tour = nil
     try await snapshot("settings")
+    let defaults = UserDefaults.standard
+    let priorRegistration = defaults.object(forKey: "chatGPTRegistration")
+    defer { defaults.set(priorRegistration, forKey: "chatGPTRegistration") }
+    defaults.set(["client": "test-12345678"], forKey: "chatGPTRegistration")
+    app.pane = .account
+    try await snapshot("databricks-saved-account")
+    app.message = ChatGPTSession.localLogoutMessage
+    try await snapshot("databricks-local-logout")
+    defaults.set(priorRegistration, forKey: "chatGPTRegistration")
+    app.message = ""
+    app.pane = .general
     app.trusted = false
     app.modifierState = .needsPermission
     try await snapshot("settings-pending")

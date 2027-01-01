@@ -379,8 +379,17 @@ struct LoginView: View {
             } else {
                 providerButtons.disabled(app.loginBusy)
             }
-            if app.chatGPTRestoreFailed && !app.loginBusy {
-                Button("ChatGPT からログアウト") { app.signOut() }.buttonStyle(.link)
+            if !app.loginBusy && app.cliState != .installing && app.chatGPT == nil {
+                if app.chatGPTRestoreFailed {
+                    Button("ChatGPT からログアウト") { app.signOut() }.buttonStyle(.link)
+                } else if ChatGPTSession.hasRegistration {
+                    Menu("別の ChatGPT アカウントでログイン") {
+                        ForEach(ChatGPTSession.registeredClients(), id: \.self) { client in
+                            Button("ChatGPT · \(client.suffix(8))") { app.signIn(clientID: client) }
+                        }
+                        Button("新しいアカウントを追加") { app.signIn(clientID: nil) }
+                    }.fixedSize()
+                }
             }
         }.disabled(app.busy)
     }
@@ -394,14 +403,6 @@ struct LoginView: View {
                 .buttonStyle(ProviderButton(provider: .databricks))
             Text("ChatGPT ではプランの利用枠またはクレジットを使います。")
                 .font(.callout).foregroundStyle(.secondary)
-            if !app.chatGPTRestoreFailed && app.chatGPT == nil && ChatGPTSession.hasRegistration {
-                Menu("別のアカウントでログイン") {
-                    ForEach(ChatGPTSession.registeredClients(), id: \.self) { client in
-                        Button("ChatGPT · \(client.suffix(8))") { app.signIn(clientID: client) }
-                    }
-                    Button("新しいアカウントを追加") { app.signIn(clientID: nil) }
-                }.fixedSize()
-            }
         }.frame(maxWidth: 390).frame(maxWidth: .infinity, alignment: app.tour == nil ? .leading : .center)
     }
 

@@ -126,7 +126,7 @@ func chatGPTKeychainRestoresRotatesAndSignsOut() async throws {
     #expect(!offline)
     #expect(try keychain.read() == nil)
     try keychain.save(expired, initial: true)
-    await #expect(throws: ChatGPTError.signIn) {
+    await #expect(throws: ChatGPTSession.SignedOut.self) {
         try await ChatGPTSession.restore(client: client, subject: "test") { _ in throw ChatGPTError.signIn }
     }
     #expect(try keychain.read() == nil)
@@ -160,10 +160,9 @@ func chatGPTKeychainRestoresRotatesAndSignsOut() async throws {
     await #expect(throws: ChatGPTError.signIn) { try await session.currentGrant { _ in throw ChatGPTError.unavailable } }
     try keychain.save(expired, initial: true)
     defaults.set(client, forKey: "chatGPTPendingLogout")
-    let retry = try await ChatGPTSession.finishLogout(defaults: defaults) { _ in
-        throw ChatGPTError.signIn
+    await #expect(throws: ChatGPTSession.SignedOut.self) {
+        try await ChatGPTSession.resumeLogout(defaults: defaults) { _ in throw ChatGPTError.signIn }
     }
-    #expect(!retry)
     #expect(try keychain.read() == nil)
     #expect(defaults.string(forKey: "chatGPTPendingLogout") == nil)
 }

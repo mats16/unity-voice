@@ -215,7 +215,7 @@ public actor ChatGPTSession {
             return ChatGPTSession(credentials: login, models: models)
         } catch let error as ChatGPTError where error == .signIn || error == .permission {
             try keychain.remove()
-            throw error
+            throw SignedOut(errorDescription: error.localizedDescription)
         }
     }
 
@@ -225,6 +225,10 @@ public actor ChatGPTSession {
     }
 
     public static let localLogoutMessage = "この Mac ではログアウトしました。OpenAI 側の失効を確認できません。ChatGPT の設定から連携を解除できます。"
+
+    public struct SignedOut: LocalizedError {
+        public let errorDescription: String?
+    }
 
     @MainActor public static func signOut(_ session: ChatGPTSession?) async throws -> Bool {
         try await signOut(session, defaults: .standard, using: send)
@@ -240,8 +244,9 @@ public actor ChatGPTSession {
         return try await finishLogout(defaults: defaults, using: load)
     }
 
-    @MainActor private static func resumeLogout() async throws {
-        guard try await finishLogout(defaults: .standard, using: send) else { throw VoiceError(localLogoutMessage) }
+    @MainActor static func resumeLogout(defaults: UserDefaults = .standard,
+                                        using load: @Sendable (URLRequest) async throws -> Data = send) async throws {
+        guard try await finishLogout(defaults: defaults, using: load) else { throw SignedOut(errorDescription: localLogoutMessage) }
     }
 
     @MainActor static func finishLogout(defaults: UserDefaults, using load: @Sendable (URLRequest) async throws -> Data) async throws -> Bool {

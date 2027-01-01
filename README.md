@@ -23,7 +23,7 @@ Databricks の利用中に ChatGPT のログインをキャンセルしても、
 
 **アカウント** で ChatGPT の **ログアウト** を押すと、OpenAI に更新用トークンの失効を要求してから、この Mac のキーチェーンから univo 用の認証情報を削除します。オフラインなどで失効を確認できない場合は、その旨を表示します。連携自体を解除する場合は [ChatGPT の設定](https://help.openai.com/en/articles/20001542-using-your-chatgpt-plan-in-other-apps-and-sites) から切断してください。
 
-ログアウトしても登録情報は残ります。**別のアカウントでログイン** から、登録 ID の末尾で以前のアカウントやワークスペースを選び直すか、**新しいアカウントを追加** を選びます。
+ログアウトしても登録情報は残ります。Databricks の利用中でも **アカウント** の **別の ChatGPT アカウントでログイン** から、登録 ID の末尾で以前のアカウントやワークスペースを選び直すか、**新しいアカウントを追加** を選べます。
 
 **Databricks** は CLI をアプリの `PATH`、`/opt/homebrew/bin`、`/usr/local/bin`、`~/.local/bin` の順に探します。インストールを承認すると、公式 GitHub から macOS 用の CLI 1.21.0 をダウンロードし、SHA-256 を照合してから `~/.local/bin/databricks` に配置します。管理者権限は不要です。既存のファイルやシェル設定は変更しません。自分で[公式手順](https://docs.databricks.com/aws/en/dev-tools/cli/install)に沿って導入した場合は **CLI を再確認** を押します。
 

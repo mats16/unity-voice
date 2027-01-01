@@ -262,7 +262,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
             else if interactive { signIn(clientID: ChatGPTSession.currentClient) }
         } catch {
             loginBusy = false
-            chatGPTRestoreFailed = true
+            chatGPTRestoreFailed = !(error is ChatGPTSession.SignedOut)
             message = error.localizedDescription
         }
     }
