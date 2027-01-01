@@ -66,7 +66,12 @@ public actor ChatGPTSession {
 
         var needsRefresh: Bool { Date().timeIntervalSince(received) >= Double(grant.expires_in) - 60 }
 
-        func refreshed(using load: (URLRequest) async throws -> Data) async throws -> Credentials {
+        // Once the server rotates the refresh token, cancellation must not interrupt the Keychain update.
+        func startRefresh(using load: @escaping @Sendable (URLRequest) async throws -> Data) -> Task<Credentials, Error> {
+            Task { try await refreshed(using: load) }
+        }
+
+        private func refreshed(using load: (URLRequest) async throws -> Data) async throws -> Credentials {
             guard let refresh = grant.refresh_token, !refresh.isEmpty else { throw ChatGPTError.signIn }
             var next = try await token(["grant_type": "refresh_token", "client_id": clientID,
                                         "refresh_token": refresh, "resource": resource], using: load)
@@ -202,13 +207,15 @@ public actor ChatGPTSession {
         return try await restore(client: client, subject: subject, using: send)
     }
 
-    static func restore(client: String, subject: String, using load: @Sendable (URLRequest) async throws -> Data) async throws -> ChatGPTSession? {
+    static func restore(client: String, subject: String, using load: @escaping @Sendable (URLRequest) async throws -> Data) async throws -> ChatGPTSession? {
         let keychain = ChatGPTKeychain(clientID: client)
         guard var login = try keychain.read() else { return nil }
         guard login.subject == subject else { throw ChatGPTError.signIn }
         do {
             try login.grant.validate()
-            if login.needsRefresh { login = try await login.refreshed(using: load) }
+            try Task.checkCancellation()
+            if login.needsRefresh { login = try await login.startRefresh(using: load).value }
+            try Task.checkCancellation()
             let models = try catalog(await load(request("models", grant: login.grant)))
             return ChatGPTSession(credentials: login, models: models)
         } catch let error as ChatGPTError where error == .signIn || error == .permission {
@@ -323,7 +330,7 @@ public actor ChatGPTSession {
             if let renewal {
                 credentials = try await renewal.value
             } else {
-                let task = Task { [credentials] in try await credentials.refreshed(using: load) }
+                let task = credentials.startRefresh(using: load)
                 renewal = task
                 defer { renewal = nil }
                 credentials = try await task.value

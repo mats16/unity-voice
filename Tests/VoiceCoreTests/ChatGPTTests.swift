@@ -142,6 +142,30 @@ func chatGPTKeychainRestoresRotatesAndSignsOut() async throws {
     }
     #expect(try keychain.read() == nil)
     try keychain.save(expired, initial: true)
+    let (refreshes, requested) = AsyncStream.makeStream(of: Void.self)
+    let (results, respond) = AsyncStream.makeStream(of: Data.self)
+    let restoring = Task {
+        defer { requested.finish() }
+        return try await ChatGPTSession.restore(client: client, subject: "test") { request in
+            try #require(request.url?.path == "/api/accounts/oauth/token")
+            requested.yield(())
+            guard let data = await results.first(where: { _ in true }) else { throw CancellationError() }
+            return data
+        }
+    }
+    for await _ in refreshes { break }
+    restoring.cancel()
+    respond.yield(Data(#"{"access_token":"fresh","refresh_token":"replacement","token_type":"Bearer","expires_in":3600}"#.utf8))
+    respond.finish()
+    await #expect(throws: CancellationError.self) { try await restoring.value }
+    #expect(try keychain.read()?.grant.refresh_token == "replacement")
+    let retried = try await ChatGPTSession.restore(client: client, subject: "test") { request in
+        try #require(request.url?.path == "/v1/models")
+        #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer fresh")
+        return models
+    }
+    #expect(retried != nil)
+    try keychain.save(expired, initial: false)
     let session = ChatGPTSession(credentials: expired, models: try ChatGPTSession.catalog(models))
     let (started, signal) = AsyncStream.makeStream(of: Bool.self)
     let (responses, reply) = AsyncStream.makeStream(of: Data.self)
