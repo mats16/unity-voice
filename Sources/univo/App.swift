@@ -2,10 +2,11 @@
 import SwiftUI
 import AVFoundation
 import Speech
+import Sparkle
 import VoiceCore
 
 @main @MainActor @Observable
-final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
+final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate, SPUUpdaterDelegate {
     static func main() {
         let app = NSApplication.shared
         let delegate = App()
@@ -19,6 +20,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     var busy: Bool { if case .idle = phase { false } else { true } }
     var recording: Bool { if case .recording = phase { true } else { false } }
+    private var safeToUpdate: Bool { !busy && !loginBusy && cliState != .installing }
+    private var canCheckForUpdates: Bool { safeToUpdate && updates.updater.canCheckForUpdates }
 
     enum Pane: String, CaseIterable {
         case general = "設定", account = "アカウント", result = "直前の結果", advanced = "詳細設定"
@@ -120,6 +123,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let translateItem = NSMenuItem(title: "", action: #selector(translate), keyEquivalent: "")
     private let discard = NSMenuItem(title: "キャンセル", action: #selector(cancel), keyEquivalent: "")
     private let copy = NSMenuItem(title: "直前の結果をコピー", action: #selector(copyLatest), keyEquivalent: "")
+    private let checkUpdates = NSMenuItem(title: "アップデートを確認…", action: #selector(checkForUpdates), keyEquivalent: "")
+    @ObservationIgnored private(set) lazy var updates = SPUStandardUpdaterController(startingUpdater: false, updaterDelegate: self, userDriverDelegate: nil)
     @ObservationIgnored private(set) lazy var settings: NSWindow = {
         let view = NSHostingView(rootView: SettingsView(app: self))
         view.safeAreaRegions = []
@@ -166,12 +171,14 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         for entry in [start, translateItem, discard, .separator(),
                       NSMenuItem(title: "直前の結果を表示", action: #selector(showResult), keyEquivalent: ""), copy, .separator(),
                       NSMenuItem(title: "設定…", action: #selector(openSettings), keyEquivalent: ","),
-                      NSMenuItem(title: "セットアップツアー…", action: #selector(startTour), keyEquivalent: ""),
+                      NSMenuItem(title: "セットアップツアー…", action: #selector(startTour), keyEquivalent: ""), checkUpdates,
                       .separator(), NSMenuItem(title: "終了", action: #selector(quit), keyEquivalent: "q")] {
             entry.target = self
             menu.addItem(entry)
         }
+        menu.delegate = self
         item.menu = menu
+        updates.startUpdater()
         configureShortcuts()
         Task {
             let firstLaunch = !UserDefaults.standard.bool(forKey: "tourCompleted")
@@ -492,6 +499,20 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
         message = "コピーしました。"
+    }
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        checkUpdates.isEnabled = canCheckForUpdates
+    }
+    @objc func checkForUpdates() {
+        guard canCheckForUpdates else { return }
+        updates.checkForUpdates(nil)
+    }
+    func updaterShouldRelaunchApplication(_ updater: SPUUpdater) -> Bool {
+        guard safeToUpdate else {
+            message = "アップデートを中止しました。処理が終わってから「アップデートを確認…」を選び直してください。"
+            return false
+        }
+        return true
     }
     @objc func quit() { NSApp.terminate(nil) }
     func applicationWillTerminate(_ notification: Notification) { cancelSignIn(); cancel() }

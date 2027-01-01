@@ -17,6 +17,23 @@ import Testing
     }
 }
 
+@MainActor @Test func updatesNeverRelaunchDuringSignInOrInstallation() {
+    _ = NSApplication.shared
+    let app = univo.App()
+    let updater = app.updates.updater
+    #expect(!updater.canCheckForUpdates, "テストでは Sparkle を起動しない")
+    #expect(app.updaterShouldRelaunchApplication(updater) && app.message.isEmpty)
+    app.loginBusy = true
+    #expect(!app.updaterShouldRelaunchApplication(updater))
+    #expect(app.message.contains("アップデートを中止"))
+    app.loginBusy = false
+    app.message = ""
+    app.cliState = .installing
+    #expect(!app.updaterShouldRelaunchApplication(updater) && !app.message.isEmpty)
+    app.cliState = .ready
+    #expect(app.updaterShouldRelaunchApplication(updater))
+}
+
 // Keep temporary UserDefaults values isolated across suspension points.
 @MainActor @Suite(.serialized)
 struct AppPreferenceTests {
