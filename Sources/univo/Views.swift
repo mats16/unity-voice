@@ -307,6 +307,19 @@ struct Keycaps: View {
     Link("ChatGPT の利用状況を管理", destination: URL(string: "https://chatgpt.com/settings/usage")!)
 }
 
+extension App.Provider {
+    var logo: NSImage? {
+        let bundle: Bundle?
+        if Bundle.main.bundleURL.pathExtension == "app" {
+            bundle = Bundle.main.url(forResource: "univo_univo", withExtension: "bundle").flatMap(Bundle.init(url:))
+        } else {
+            bundle = .module
+        }
+        guard let url = bundle?.url(forResource: rawValue.lowercased(), withExtension: "svg") else { return nil }
+        return NSImage(contentsOf: url)
+    }
+}
+
 private struct ProviderButton: ButtonStyle {
     let provider: App.Provider
     @Environment(\.isEnabled) private var enabled
@@ -315,8 +328,7 @@ private struct ProviderButton: ButtonStyle {
         let ink = Color(red: 0.12, green: 0.11, blue: 0.11)
         let shape = Capsule(style: .circular)
         HStack(spacing: 14) {
-            if let url = Bundle.module.url(forResource: provider.rawValue.lowercased(), withExtension: "svg"),
-               let logo = NSImage(contentsOf: url) {
+            if let logo = provider.logo {
                 Image(nsImage: logo).renderingMode(.original)
                     .resizable().scaledToFit().frame(width: 24, height: 24)
                     .accessibilityHidden(true)
@@ -338,7 +350,7 @@ struct LoginView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            if app.provider == .chatGPT && app.loginBusy {
+            if app.waitingForBrowser || (app.provider == .chatGPT && app.loginBusy) {
                 HStack {
                     ProgressView().controlSize(.small)
                     Text(app.waitingForBrowser ? "ブラウザでログインを完了してください。" : "ChatGPT のログイン状態を確認中…")
@@ -352,6 +364,9 @@ struct LoginView: View {
                     Button("ログアウト") { app.signOut() }
                 }
                 Text("ChatGPT プランを使用中です。").foregroundStyle(.secondary)
+                if let client = ChatGPTSession.currentClient {
+                    Text("登録 ID 末尾: \(client.suffix(8))").font(.caption).foregroundStyle(.secondary)
+                }
                 usageLink
                 Button("Databricks に切り替える") { app.selectProvider(.databricks) }.buttonStyle(.link)
             } else if app.provider == .databricks && (app.showWorkspace || app.configured || app.cliState == .installing) {
@@ -363,6 +378,9 @@ struct LoginView: View {
                 }.buttonStyle(.link).disabled(app.loginBusy || app.cliState == .installing)
             } else {
                 providerButtons.disabled(app.loginBusy)
+            }
+            if app.chatGPTRestoreFailed && !app.loginBusy {
+                Button("ChatGPT からログアウト") { app.signOut() }.buttonStyle(.link)
             }
         }.disabled(app.busy)
     }
@@ -376,10 +394,13 @@ struct LoginView: View {
                 .buttonStyle(ProviderButton(provider: .databricks))
             Text("ChatGPT ではプランの利用枠またはクレジットを使います。")
                 .font(.callout).foregroundStyle(.secondary)
-            if app.provider == .chatGPT && app.chatGPTRestoreFailed {
-                Button("ChatGPT からログアウト") { app.signOut() }.buttonStyle(.link)
-            } else if app.provider == .chatGPT && ChatGPTSession.hasRegistration {
-                Button("別のアカウントでログイン") { app.signIn(newAccount: true) }.buttonStyle(.link)
+            if !app.chatGPTRestoreFailed && app.chatGPT == nil && ChatGPTSession.hasRegistration {
+                Menu("別のアカウントでログイン") {
+                    ForEach(ChatGPTSession.registeredClients(), id: \.self) { client in
+                        Button("ChatGPT · \(client.suffix(8))") { app.signIn(clientID: client) }
+                    }
+                    Button("新しいアカウントを追加") { app.signIn(clientID: nil) }
+                }.fixedSize()
             }
         }.frame(maxWidth: 390).frame(maxWidth: .infinity, alignment: app.tour == nil ? .leading : .center)
     }

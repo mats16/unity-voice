@@ -232,28 +232,34 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return true
     }
 
-    func selectProvider(_ choice: Provider) {
+    func selectProvider(_ choice: Provider, restore: @escaping @MainActor () async throws -> ChatGPTSession? = ChatGPTSession.restore) {
         guard !busy, !loginBusy, cliState != .installing else { return }
-        provider = choice
-        showWorkspace = choice == .databricks
-        UserDefaults.standard.set(choice.rawValue, forKey: "provider")
         message = ""
         if choice == .databricks {
+            activate(.databricks)
             Task { await refresh() }
+        } else if let chatGPT {
+            connect(chatGPT)
         } else {
-            Task { await restoreChatGPT(interactive: true) }
+            Task { await restoreChatGPT(interactive: true, restore: restore) }
         }
     }
 
-    private func restoreChatGPT(interactive: Bool = false) async {
-        guard provider == .chatGPT, !busy, !loginBusy, chatGPT == nil else { return }
+    private func activate(_ choice: Provider) {
+        provider = choice
+        showWorkspace = choice == .databricks
+        UserDefaults.standard.set(choice.rawValue, forKey: "provider")
+    }
+
+    private func restoreChatGPT(interactive: Bool = false, restore: @MainActor () async throws -> ChatGPTSession? = ChatGPTSession.restore) async {
+        guard !busy, !loginBusy, chatGPT == nil else { return }
         loginBusy = true
         do {
-            let session = try await ChatGPTSession.restore()
+            let session = try await restore()
             chatGPTRestoreFailed = false
             loginBusy = false
             if let session { connect(session) }
-            else if interactive { signIn() }
+            else if interactive { signIn(clientID: ChatGPTSession.currentClient) }
         } catch {
             loginBusy = false
             chatGPTRestoreFailed = true
@@ -262,19 +268,20 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func connect(_ session: ChatGPTSession) {
+        activate(.chatGPT)
         chatGPT = session
         if !session.models.contains(where: { $0.slug == chatGPTModel }) { chatGPTModel = session.models[0].slug }
         confirmPlan = !UserDefaults.standard.bool(forKey: "chatGPTPlanConfirmed")
     }
 
-    func signIn(newAccount: Bool = false) {
-        guard provider == .chatGPT, !busy, !loginBusy, !chatGPTRestoreFailed, chatGPT == nil else { return }
+    func signIn(clientID: String?) {
+        guard !busy, !loginBusy, !chatGPTRestoreFailed, chatGPT == nil else { return }
         loginBusy = true
         message = ""
         signInTask = Task {
             defer { loginBusy = false; signInTask = nil }
             do {
-                let session = try await ChatGPTSession.signIn(newAccount: newAccount) { NSWorkspace.shared.open($0) }
+                let session = try await ChatGPTSession.signIn(clientID: clientID) { NSWorkspace.shared.open($0) }
                 try Task.checkCancellation()
                 connect(session)
                 if tour == .welcome { tour = .access }
@@ -300,7 +307,11 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         Task {
             defer { loginBusy = false }
             do {
-                try await ChatGPTSession.signOut(session)
+                let confirmed = try await ChatGPTSession.signOut(session)
+                if !confirmed {
+                    if !message.isEmpty { message += "\n" }
+                    message += ChatGPTSession.localLogoutMessage
+                }
                 chatGPTRestoreFailed = false
             } catch {
                 chatGPTRestoreFailed = true

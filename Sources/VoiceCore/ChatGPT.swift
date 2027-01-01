@@ -138,23 +138,45 @@ public actor ChatGPTSession {
         UserDefaults.standard.dictionary(forKey: "chatGPTRegistration") as? [String: String]
     }
     public static var hasRegistration: Bool { registration != nil }
+    public static var currentClient: String? { registration?["client"] }
     public static var needsConsent: Bool { registration?["consent"] == "required" }
 
-    @MainActor public static func signIn(newAccount: Bool, open: @escaping @MainActor @Sendable (URL) -> Bool) async throws -> ChatGPTSession {
+    static func registrations(_ defaults: UserDefaults) -> [[String: String]] {
+        var saved = defaults.array(forKey: "chatGPTRegistrations") as? [[String: String]] ?? []
+        if let current = defaults.dictionary(forKey: "chatGPTRegistration") as? [String: String],
+           let client = current["client"], !saved.contains(where: { $0["client"] == client }) {
+            saved.append(current)
+        }
+        return saved
+    }
+
+    public static func registeredClients() -> [String] { registrations(.standard).compactMap { $0["client"] } }
+
+    static func remember(_ entry: [String: String], defaults: UserDefaults) {
+        var saved = registrations(defaults)
+        if let index = saved.firstIndex(where: { $0["client"] == entry["client"] }) { saved[index] = entry }
+        else { saved.append(entry) }
+        defaults.set(saved, forKey: "chatGPTRegistrations")
+        defaults.set(entry, forKey: "chatGPTRegistration")
+    }
+
+    @MainActor public static func signIn(clientID: String?, open: @escaping @MainActor @Sendable (URL) -> Bool) async throws -> ChatGPTSession {
         let defaults = UserDefaults.standard
-        try finishLogout(defaults: defaults)
+        try await resumeLogout()
+        if let currentClient, currentClient != clientID, try ChatGPTKeychain(clientID: currentClient).read() != nil {
+            throw VoiceError("先に現在の ChatGPT アカウントからログアウトしてください。")
+        }
         let hostID = defaults.string(forKey: "chatGPTHost") ?? "urn:uuid:" + UUID().uuidString.lowercased()
         defaults.set(hostID, forKey: "chatGPTHost")
-        let saved = newAccount ? nil : registration
-        let auth = Authorization(hostID: hostID, clientID: saved?["client"])
+        let saved = registrations(defaults).first { $0["client"] == clientID }
+        guard clientID == nil || saved != nil else { throw ChatGPTError.signIn }
+        let auth = Authorization(hostID: hostID, clientID: clientID)
         let callback = try await ChatGPTCallback.receive(state: auth.state) {
             open(auth.url(redirect: $0, requestConsent: saved?["consent"] == "required"))
         }
         let fields = try auth.exchange(callback)
         guard let issued = fields["client_id"] else { throw ChatGPTError.signIn }
-        if !hasRegistration {
-            defaults.set(["client": issued], forKey: "chatGPTRegistration")
-        }
+        if saved == nil { remember(["client": issued], defaults: defaults) }
         var grant = try await token(fields)
         let received = Date()
         guard let idToken = grant.id_token else { throw ChatGPTError.signIn }
@@ -162,7 +184,7 @@ public actor ChatGPTSession {
         let identity = try ChatGPTIdentity.verify(idToken, jwks: keys, clientID: issued, nonce: auth.nonce)
         if let subject = saved?["subject"], identity.subject != subject { throw ChatGPTError.signIn }
         if !grant.permitsInference {
-            defaults.set(["client": issued, "subject": identity.subject, "consent": "required"], forKey: "chatGPTRegistration")
+            remember(["client": issued, "subject": identity.subject, "consent": "required"], defaults: defaults)
         }
         try grant.validate()
         grant.id_token = nil
@@ -171,12 +193,12 @@ public actor ChatGPTSession {
         try Task.checkCancellation()
         let login = Credentials(clientID: issued, subject: identity.subject, email: identity.email, grant: grant, received: received)
         try ChatGPTKeychain(clientID: issued).save(login, initial: true)
-        defaults.set(["client": issued, "subject": identity.subject], forKey: "chatGPTRegistration")
+        remember(["client": issued, "subject": identity.subject], defaults: defaults)
         return ChatGPTSession(credentials: login, models: models)
     }
 
     public static func restore() async throws -> ChatGPTSession? {
-        try finishLogout(defaults: .standard)
+        try await resumeLogout()
         guard let saved = registration, let client = saved["client"], let subject = saved["subject"],
               saved["consent"] == nil else { return nil }
         return try await restore(client: client, subject: subject, using: send)
@@ -202,19 +224,48 @@ public actor ChatGPTSession {
         _ = await renewal?.result
     }
 
-    @MainActor public static func signOut(_ session: ChatGPTSession?, defaults: UserDefaults = .standard) async throws {
+    public static let localLogoutMessage = "この Mac ではログアウトしました。OpenAI 側の失効を確認できません。ChatGPT の設定から連携を解除できます。"
+
+    @MainActor public static func signOut(_ session: ChatGPTSession?) async throws -> Bool {
+        try await signOut(session, defaults: .standard, using: send)
+    }
+
+    @MainActor static func signOut(_ session: ChatGPTSession?, defaults: UserDefaults,
+                                   using load: @Sendable (URLRequest) async throws -> Data) async throws -> Bool {
         guard let client = session?.keychain.clientID ?? defaults.string(forKey: "chatGPTPendingLogout")
                 ?? defaults.dictionary(forKey: "chatGPTRegistration")?["client"] as? String,
               !client.isEmpty else { throw ChatGPTError.signIn }
         defaults.set(client, forKey: "chatGPTPendingLogout")
         await session?.close()
-        try finishLogout(defaults: defaults)
+        return try await finishLogout(defaults: defaults, using: load)
     }
 
-    static func finishLogout(defaults: UserDefaults) throws {
-        guard let client = defaults.string(forKey: "chatGPTPendingLogout") else { return }
-        try ChatGPTKeychain(clientID: client).remove()
+    @MainActor private static func resumeLogout() async throws {
+        guard try await finishLogout(defaults: .standard, using: send) else { throw VoiceError(localLogoutMessage) }
+    }
+
+    @MainActor static func finishLogout(defaults: UserDefaults, using load: @Sendable (URLRequest) async throws -> Data) async throws -> Bool {
+        guard let client = defaults.string(forKey: "chatGPTPendingLogout") else { return true }
+        let keychain = ChatGPTKeychain(clientID: client)
+        var confirmed = false
+        if let refresh = try? keychain.read()?.grant.refresh_token, !refresh.isEmpty {
+            var request = URLRequest(url: URL(string: "https://auth.openai.com/api/accounts/oauth/revoke")!, timeoutInterval: 4)
+            request.httpMethod = "POST"
+            request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+            request.httpBody = form(["client_id": client, "token_type_hint": "refresh_token", "token": refresh])
+            do {
+                _ = try await load(request)
+                confirmed = true
+            } catch {
+                if error is URLError || error as? ChatGPTError == .unavailable {
+                    try? await Task.sleep(for: .milliseconds(400))
+                    confirmed = (try? await load(request)) != nil
+                }
+            }
+        }
+        try keychain.remove()
         defaults.removeObject(forKey: "chatGPTPendingLogout")
+        return confirmed
     }
 
     static func catalog(_ data: Data) throws -> [Model] {

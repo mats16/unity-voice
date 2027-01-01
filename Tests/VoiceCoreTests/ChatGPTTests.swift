@@ -98,7 +98,17 @@ func chatGPTKeychainRestoresRotatesAndSignsOut() async throws {
         #expect(request.url?.path == "/v1/models")
         return models
     }
-    try await ChatGPTSession.signOut(#require(resumed), defaults: defaults)
+    let active = try #require(resumed)
+    let revoked = try await ChatGPTSession.signOut(active, defaults: defaults) { request in
+        #expect(request.url?.absoluteString == "https://auth.openai.com/api/accounts/oauth/revoke")
+        #expect(request.httpMethod == "POST")
+        #expect(request.value(forHTTPHeaderField: "Content-Type") == "application/x-www-form-urlencoded")
+        let fields = String(decoding: try #require(request.httpBody), as: UTF8.self).split(separator: "&").map(String.init)
+        #expect(Set(fields) == ["client_id=" + client, "token=rotated", "token_type_hint=refresh_token"])
+        #expect(try keychain.read() != nil)
+        return Data()
+    }
+    #expect(revoked)
     #expect(try keychain.read() == nil)
     #expect(throws: VoiceError.self) { try keychain.save(expired, initial: false) }
     try keychain.save(expired, initial: true)
@@ -109,7 +119,11 @@ func chatGPTKeychainRestoresRotatesAndSignsOut() async throws {
         }
     }
     #expect(try keychain.read()?.grant.refresh_token == "old")
-    try await ChatGPTSession.signOut(nil, defaults: defaults)
+    let offline = try await ChatGPTSession.signOut(nil, defaults: defaults) { request in
+        #expect(String(decoding: try #require(request.httpBody), as: UTF8.self).contains("token=old"))
+        throw URLError(.notConnectedToInternet)
+    }
+    #expect(!offline)
     #expect(try keychain.read() == nil)
     try keychain.save(expired, initial: true)
     await #expect(throws: ChatGPTError.signIn) {
@@ -129,16 +143,42 @@ func chatGPTKeychainRestoresRotatesAndSignsOut() async throws {
     }
     for await _ in started { break }
     caller.cancel()
+    let logout = Task {
+        try await ChatGPTSession.signOut(session, defaults: defaults) { request in
+            let body = String(decoding: try #require(request.httpBody), as: UTF8.self)
+            let saved = try keychain.read()
+            #expect(body.contains("token=latest"))
+            #expect(saved?.grant.refresh_token == "latest")
+            return Data()
+        }
+    }
+    while defaults.string(forKey: "chatGPTPendingLogout") == nil { await Task.yield() }
     reply.yield(Data(#"{"access_token":"fresh","refresh_token":"latest","token_type":"Bearer","expires_in":3600}"#.utf8))
     await #expect(throws: CancellationError.self) { try await caller.value }
-    #expect(try keychain.read()?.grant.refresh_token == "latest")
-    try await ChatGPTSession.signOut(session, defaults: defaults)
+    #expect(try await logout.value)
+    #expect(try keychain.read() == nil)
     await #expect(throws: ChatGPTError.signIn) { try await session.currentGrant { _ in throw ChatGPTError.unavailable } }
     try keychain.save(expired, initial: true)
     defaults.set(client, forKey: "chatGPTPendingLogout")
-    try ChatGPTSession.finishLogout(defaults: defaults)
+    let retry = try await ChatGPTSession.finishLogout(defaults: defaults) { _ in
+        throw ChatGPTError.signIn
+    }
+    #expect(!retry)
     #expect(try keychain.read() == nil)
     #expect(defaults.string(forKey: "chatGPTPendingLogout") == nil)
+}
+
+@Test func chatGPTKeepsWorkspaceRegistrations() throws {
+    let name = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: name))
+    defer { defaults.removePersistentDomain(forName: name) }
+    let first = ["client": "one", "subject": "same"]
+    let second = ["client": "two", "subject": "same"]
+    defaults.set(first, forKey: "chatGPTRegistration")
+    ChatGPTSession.remember(second, defaults: defaults)
+    ChatGPTSession.remember(first, defaults: defaults)
+    #expect(ChatGPTSession.registrations(defaults) == [first, second])
+    #expect(defaults.dictionary(forKey: "chatGPTRegistration")?["client"] as? String == "one")
 }
 
 @Test func chatGPTInsertsOnlyCompletedOutput() async throws {

@@ -68,6 +68,36 @@ import Testing
     #expect(normal.gateway.expectedHost == workspace.host)
 }
 
+@MainActor @Test func failedChatGPTSwitchPreservesDatabricks() async throws {
+    _ = NSApplication.shared
+    let app = univo.App()
+    let defaults = UserDefaults.standard
+    let previous = defaults.string(forKey: "provider")
+    let model = defaults.string(forKey: "chatGPTModel")
+    let workspace = defaults.data(forKey: "workspace")
+    defer {
+        defaults.set(previous, forKey: "provider")
+        defaults.set(model, forKey: "chatGPTModel")
+        defaults.set(workspace, forKey: "workspace")
+    }
+    defaults.set("databricks", forKey: "provider")
+    app.provider = .databricks
+    app.cliState = .ready
+    app.profiles = [try Workspace.newProfile(url: "https://example.cloud.databricks.com")]
+    app.selected = app.profiles[0]
+    app.tour = .translation
+    for failure in [CancellationError(), ChatGPTError.permission] as [any Error] {
+        let (attempts, signal) = AsyncStream.makeStream(of: Bool.self)
+        app.selectProvider(.chatGPT) { signal.yield(true); throw failure }
+        for await _ in attempts { break }
+        #expect(app.makeRun(.translate)?.gateway.expectedHost == app.profiles[0].host)
+        #expect(univo.App().provider == .databricks)
+    }
+    app.chatGPT = try sampleSession()
+    app.selectProvider(.chatGPT)
+    #expect(app.provider == .chatGPT && univo.App().provider == .chatGPT)
+}
+
 private func sampleSession() throws -> ChatGPTSession {
     let data = Data(#"{"access_token":"test","token_type":"Bearer","scope":"chatgpt.tokens.use.direct","expires_in":3600}"#.utf8)
     let grant = try JSONDecoder().decode(ChatGPTSession.Grant.self, from: data)
@@ -78,6 +108,8 @@ private func sampleSession() throws -> ChatGPTSession {
 
 @MainActor @Test(.enabled(if: ProcessInfo.processInfo.environment["VOICE_UI_DIR"] != nil))
 func renderScreens() async throws {
+    #expect(univo.App.Provider.chatGPT.logo?.isValid == true)
+    #expect(univo.App.Provider.databricks.logo?.isValid == true)
     let path = try #require(ProcessInfo.processInfo.environment["VOICE_UI_DIR"])
     _ = NSApplication.shared
     let app = univo.App()

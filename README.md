@@ -19,7 +19,11 @@ macOS 26 以降のメニューバーアプリです。音声は Mac で文字に
 
 **ChatGPT** は [Sign in with ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source) を使います。ログインだけでは整文・翻訳はできません。利用を許可しなかった場合は **アカウント** で **ChatGPT プランの利用を許可** を押します。**詳細設定** でログイン中のアカウントが利用できるモデルを選べます。初回は一覧の先頭を使います。利用上限は [ChatGPT の利用状況](https://chatgpt.com/settings/usage) で確認してください。
 
-Databricks に切り替えても ChatGPT のログイン状態は維持されます。**アカウント** で ChatGPT の **ログアウト** を押すと、この Mac のキーチェーンから univo 用の認証情報を削除します。別のアカウントを使う場合は続けて **別のアカウントでログイン** を選びます。連携自体を解除する場合は [ChatGPT の設定](https://help.openai.com/en/articles/20001542-using-your-chatgpt-plan-in-other-apps-and-sites) から切断してください。
+Databricks の利用中に ChatGPT のログインをキャンセルしても、接続先は変わりません。ChatGPT から Databricks に切り替えても ChatGPT のログイン状態は維持されます。
+
+**アカウント** で ChatGPT の **ログアウト** を押すと、OpenAI に更新用トークンの失効を要求してから、この Mac のキーチェーンから univo 用の認証情報を削除します。オフラインなどで失効を確認できない場合は、その旨を表示します。連携自体を解除する場合は [ChatGPT の設定](https://help.openai.com/en/articles/20001542-using-your-chatgpt-plan-in-other-apps-and-sites) から切断してください。
+
+ログアウトしても登録情報は残ります。**別のアカウントでログイン** から、登録 ID の末尾で以前のアカウントやワークスペースを選び直すか、**新しいアカウントを追加** を選びます。
 
 **Databricks** は CLI をアプリの `PATH`、`/opt/homebrew/bin`、`/usr/local/bin`、`~/.local/bin` の順に探します。インストールを承認すると、公式 GitHub から macOS 用の CLI 1.21.0 をダウンロードし、SHA-256 を照合してから `~/.local/bin/databricks` に配置します。管理者権限は不要です。既存のファイルやシェル設定は変更しません。自分で[公式手順](https://docs.databricks.com/aws/en/dev-tools/cli/install)に沿って導入した場合は **CLI を再確認** を押します。
 
