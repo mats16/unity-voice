@@ -80,7 +80,13 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
     var confirmPlan = false
     var showUsage = false
     private var signInTask: Task<Void, Never>?
-    var waitingForBrowser: Bool { signInTask != nil }
+    private var restoreTask: Task<Void, Never>?
+    var restoringChatGPT: Bool { restoreTask != nil }
+    var canResumeDatabricks: Bool {
+        // A cancelled restore can still be saving ChatGPT credentials. Keep account changes locked.
+        restoreTask?.isCancelled == true && provider == .databricks && configured
+    }
+    var waitingForBrowser: Bool { signInTask != nil && databricksAttempt == nil }
     var configured: Bool { configuredProvider != nil }
     var privacyNote: String {
         let destination = configured ? provider.labels.service : "選択したサービス"
@@ -88,10 +94,17 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
     }
     enum CLIState { case checking, missing, installing, ready }
     var cliState = CLIState.checking
-    var profiles: [Workspace] = []
-    enum DatabricksRoute { case providers, workspaces, newWorkspace }
-    var databricksRoute: DatabricksRoute = UserDefaults.standard.data(forKey: "workspace") == nil ? .providers : .workspaces
-    var showingDatabricks: Bool { provider == .databricks && databricksRoute != .providers && !waitingForBrowser }
+    var connections: [Workspace.Connection] = []
+    var profiles: [Workspace] { connections.map(\.workspace) }
+    func canOpenBrowser(for workspace: Workspace) -> Bool {
+        connections.contains { $0.workspace == workspace && $0.oauth }
+    }
+    enum DatabricksRoute: Equatable { case providers, account, workspaces, newWorkspace, failed(Workspace) }
+    var databricksAttempt: (workspace: Workspace, method: Workspace.SignInMethod)?
+    var databricksUserName: String?
+    var databricksRoute: DatabricksRoute = UserDefaults.standard.data(forKey: "workspace") == nil ||
+        UserDefaults.standard.string(forKey: "provider") == Provider.chatGPT.rawValue ? .providers : .account
+    var showingDatabricks: Bool { databricksRoute != .providers && !waitingForBrowser }
     var workspaceURL = ""
     var language = UserDefaults.standard.string(forKey: "language") ?? "ja_JP" {
         didSet { UserDefaults.standard.set(language, forKey: "language") }
@@ -192,7 +205,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
             if firstLaunch { tour = .welcome }
             switch provider {
             case .databricks: await refreshWorkspaces()
-            case .chatGPT: await restoreChatGPT()
+            case .chatGPT: await restoreChatGPT()?.value
             }
             if firstLaunch || confirmPlan { showSettings() }
             else if !configured || !microphone || modifierState != .ready {
@@ -223,18 +236,23 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
         message = ""
         switch choice {
         case .databricks:
-            activate(.databricks)
+            databricksRoute = .workspaces
             Task { await refreshWorkspaces() }
         case .chatGPT:
-            if let chatGPT { connect(chatGPT) }
-            else { Task { await restoreChatGPT(interactive: true, restore: restore) } }
+            _ = restoreChatGPT(interactive: true, restore: restore)
         }
     }
 
     private func activate(_ choice: Provider) {
         Workspace.clearTokens()
+        if choice == .databricks {
+            chatGPT = nil
+            confirmPlan = false
+        } else {
+            databricksUserName = nil
+        }
         provider = choice
-        if choice == .databricks { databricksRoute = .workspaces }
+        databricksRoute = choice == .databricks ? .account : .providers
         UserDefaults.standard.set(choice.rawValue, forKey: "provider")
     }
 
@@ -246,10 +264,13 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
 
     func leaveDatabricksRoute() {
         guard !busy, !loginBusy, cliState != .installing else { return }
-        if databricksRoute == .newWorkspace {
+        switch databricksRoute {
+        case .newWorkspace, .failed:
             showSelectedWorkspaceFirst()
             databricksRoute = .workspaces
-        } else {
+        case .workspaces where provider == .databricks && selectedWorkspace != nil:
+            databricksRoute = .account
+        default:
             databricksRoute = .providers
         }
         message = ""
@@ -257,30 +278,32 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
 
     func showSelectedWorkspaceFirst() {
         guard let selectedWorkspace, let index = profiles.firstIndex(of: selectedWorkspace), index > 0 else { return }
-        profiles.move(fromOffsets: IndexSet(integer: index), toOffset: 0)
+        connections.move(fromOffsets: IndexSet(integer: index), toOffset: 0)
     }
 
-    func chooseWorkspace(_ workspace: Workspace) {
-        guard showingDatabricks, databricksRoute == .workspaces, cliState == .ready, !busy, !loginBusy,
-              workspace.matches(profiles), workspace != selectedWorkspace else { return }
-        selectedWorkspace = workspace
-        message = ""
-    }
-
-    private func restoreChatGPT(interactive: Bool = false, restore: @MainActor () async throws -> ChatGPTSession? = ChatGPTSession.restore) async {
-        guard !busy, !loginBusy, chatGPT == nil else { return }
+    private func restoreChatGPT(interactive: Bool = false,
+                                restore: @escaping @MainActor () async throws -> ChatGPTSession? = ChatGPTSession.restore) -> Task<Void, Never>? {
+        guard !busy, !loginBusy, chatGPT == nil else { return nil }
         loginBusy = true
-        do {
-            let session = try await restore()
-            chatGPTNeedsLogout = false
-            loginBusy = false
-            if let session { connect(session) }
-            else if interactive { signIn(clientID: ChatGPTSession.currentClient) }
-        } catch {
-            loginBusy = false
-            chatGPTNeedsLogout = !(error is ChatGPTSession.SignedOut)
-            message = error.localizedDescription
+        let task = Task {
+            defer { restoreTask = nil }
+            do {
+                try Task.checkCancellation()
+                let session = try await restore()
+                try Task.checkCancellation()
+                chatGPTNeedsLogout = false
+                loginBusy = false
+                if let session { connect(session) }
+                else if interactive { signIn(clientID: ChatGPTSession.currentClient) }
+            } catch {
+                loginBusy = false
+                guard !Task.isCancelled else { return }
+                chatGPTNeedsLogout = !(error is ChatGPTSession.SignedOut)
+                message = error.localizedDescription
+            }
         }
+        if interactive { restoreTask = task }
+        return task
     }
 
     private func connect(_ session: ChatGPTSession) {
@@ -307,12 +330,14 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
                 signInTask = nil
             }
             do {
+                try Task.checkCancellation()
                 let session = try await authenticate()
                 try Task.checkCancellation()
                 connect(session)
                 if tour == .welcome { tour = .access }
                 showSettings()
             } catch ChatGPTError.logoutRequired {
+                guard !Task.isCancelled else { return }
                 chatGPTNeedsLogout = true
                 message = ChatGPTError.logoutRequired.localizedDescription
             } catch {
@@ -321,7 +346,15 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
         }
     }
 
-    func cancelSignIn() { signInTask?.cancel() }
+    func cancelSignIn() {
+        restoreTask?.cancel()
+        signInTask?.cancel()
+        if canResumeDatabricks { databricksRoute = .account }
+        if databricksRoute == .newWorkspace {
+            databricksRoute = provider == .databricks && selectedWorkspace != nil ? .account : .providers
+            message = ""
+        }
+    }
 
     func signOut() {
         guard !busy, !loginBusy else { return }
@@ -352,21 +385,24 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
     }
 
     func refreshWorkspaces() async {
-        guard provider == .databricks, !loginBusy, !busy else { return }
+        guard provider == .databricks || showingDatabricks, !loginBusy, !busy else { return }
+        databricksUserName = nil
         Workspace.clearTokens()
         loginBusy = true
         defer { loginBusy = false }
         guard DatabricksCLI.executable != nil else {
             cliState = .missing
-            profiles = []
+            connections = []
             message = ""
             return
         }
         cliState = .ready
         do {
-            profiles = try await Workspace.profiles()
-            if selectedWorkspace == nil { selectedWorkspace = nil }
-            else { showSelectedWorkspaceFirst() }
+            connections = try await Workspace.connections()
+            if selectedWorkspace == nil {
+                selectedWorkspace = nil
+                if databricksRoute == .account { databricksRoute = .workspaces }
+            } else { showSelectedWorkspaceFirst() }
             message = ""
         } catch { message = error.localizedDescription }
     }
@@ -394,27 +430,58 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
         }
     }
 
-    func logInToDatabricks() async {
-        guard provider == .databricks, !loginBusy, !busy else { return }
+    func signInWithURL() {
+        do { signIn(to: try Workspace.newProfile(url: workspaceURL), via: .url) }
+        catch { message = error.localizedDescription }
+    }
+
+    func signIn(to workspace: Workspace, via method: Workspace.SignInMethod,
+                using authenticate: @escaping @MainActor (Workspace, Workspace.SignInMethod, () -> Void) async throws -> Workspace.SignInResult
+                    = { try await $0.signIn($1, beforeBrowserLogin: $2) }) {
+        guard showingDatabricks, cliState == .ready, !busy, !loginBusy else { return }
+        switch method {
+        case .url: guard databricksRoute == .newWorkspace else { return }
+        case .profile, .browser: guard databricksRoute != .newWorkspace, workspace.matches(profiles) else { return }
+        }
         loginBusy = true
         message = ""
-        defer { loginBusy = false }
-        do {
-            let workspace = try databricksRoute == .newWorkspace ? Workspace.newProfile(url: workspaceURL) : selectedWorkspace
-            guard let workspace else { return }
-            try await workspace.login()
-            profiles = try await Workspace.profiles()
-            guard let resolved = workspace.resolvedAfterLogin(in: profiles) else {
-                throw VoiceError("保存したプロファイルを確認できません。再読み込みしてください。")
+        let active = provider == .databricks ? selectedWorkspace : nil
+        if workspace.name == active?.name && method == .profile { databricksUserName = nil }
+        databricksAttempt = (workspace, method)
+        signInTask = Task {
+            defer {
+                databricksAttempt = nil
+                signInTask = nil
+                loginBusy = false
             }
-            selectedWorkspace = resolved
-            showSelectedWorkspaceFirst()
-            databricksRoute = .workspaces
-            workspaceURL = ""
-            if tour == .welcome { tour = .access }
-            else { message = "ログインしました。" }
-            showSettings()
-        } catch { message = error.localizedDescription }
+            do {
+                let result = try await authenticate(workspace, method) {
+                    // The CLI can replace this profile's credentials before we can verify the user.
+                    if workspace.name == active?.name {
+                        selectedWorkspace = nil
+                        databricksUserName = nil
+                    }
+                }
+                try Task.checkCancellation()
+                connections = result.connections
+                selectedWorkspace = result.workspace
+                databricksUserName = result.userName
+                showSelectedWorkspaceFirst()
+                activate(.databricks)
+                workspaceURL = ""
+                if method != .profile { showSettings() }
+            } catch {
+                if let active, selectedWorkspace == nil {
+                    databricksRoute = .failed(active)
+                    message = "認証情報が変わった可能性があります。録音を再開するには、ログインをもう一度確認してください。"
+                    if !Task.isCancelled { message += "\n" + error.localizedDescription }
+                    return
+                }
+                guard !Task.isCancelled else { return }
+                if method != .url { databricksRoute = .failed(workspace) }
+                message = error.localizedDescription
+            }
+        }
     }
 
     func allowMic() async {
@@ -438,8 +505,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
         }
     }
 
-    private func canStartRecording(_ mode: Mode) -> Bool {
-        guard !busy else { return false }
+    func canStartRecording(_ mode: Mode) -> Bool {
+        guard !busy, !confirmPlan, cliState != .installing, !loginBusy || canResumeDatabricks else { return false }
         guard let activeTour else { return true }
         return activeTour.mode == mode
     }
@@ -603,11 +670,11 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
 
     func toggleRecording(_ mode: Mode) {
         if recording { stopRecording(); return }
-        guard canStartRecording(mode), !loginBusy, !confirmPlan, cliState != .installing else { return }
+        guard canStartRecording(mode) else { return }
         if provider == .databricks && DatabricksCLI.executable == nil { cliState = .missing }
         guard let run = makeRecordingRun(mode) else {
             selectPane(.account)
-            message = provider.labels.connectionPrompt
+            message = (showingDatabricks ? Provider.databricks : provider).labels.connectionPrompt
             showSettings()
             return
         }

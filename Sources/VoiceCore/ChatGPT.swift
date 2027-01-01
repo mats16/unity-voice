@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import Synchronization
 
 public enum ChatGPTError: LocalizedError {
     case signIn, logoutRequired, permission, restricted, unsupported, limit, unavailable, interrupted
@@ -38,7 +39,8 @@ public actor ChatGPTSession {
     public nonisolated let email: String?
     private nonisolated let keychain: ChatGPTKeychain
     private var credentials: Credentials
-    private var renewal: Task<Credentials, Error>?
+    // A recording's refresh can outlive its session when the user switches providers.
+    private static let renewals = Mutex<[String: Task<Credentials, Error>]>([:])
     private var signedOut = false
 
     struct Grant: Codable, Sendable {
@@ -66,7 +68,28 @@ public actor ChatGPTSession {
 
         var needsRefresh: Bool { Date().timeIntervalSince(received) >= Double(grant.expires_in) - 60 }
 
-        func refreshed(using load: (URLRequest) async throws -> Data) async throws -> Credentials {
+        nonisolated(nonsending) func refresh(using load: @escaping @Sendable (URLRequest) async throws -> Data) async throws -> Credentials {
+            try Task.checkCancellation()
+            let task = renewals.withLock { tasks in
+                if let pending = tasks[clientID] { return pending }
+                let task = Task {
+                    defer { renewals.withLock { $0[clientID] = nil } }
+                    // A previous rotation may have finished since this session read its credentials.
+                    guard let saved = try ChatGPTKeychain(clientID: clientID).read() else { throw ChatGPTError.signIn }
+                    guard saved.subject == subject else { throw ChatGPTError.logoutRequired }
+                    try saved.grant.validate()
+                    if !saved.needsRefresh { return saved }
+                    return try await saved.refreshed(using: load)
+                }
+                tasks[clientID] = task
+                return task
+            }
+            let updated = try await task.value
+            guard updated.subject == subject else { throw ChatGPTError.logoutRequired }
+            return updated
+        }
+
+        private func refreshed(using load: (URLRequest) async throws -> Data) async throws -> Credentials {
             guard let refresh = grant.refresh_token, !refresh.isEmpty else { throw ChatGPTError.signIn }
             var next = try await token(["grant_type": "refresh_token", "client_id": clientID,
                                         "refresh_token": refresh, "resource": resource], using: load)
@@ -202,13 +225,21 @@ public actor ChatGPTSession {
         return try await restore(client: client, subject: subject, using: send)
     }
 
-    static func restore(client: String, subject: String, using load: @Sendable (URLRequest) async throws -> Data) async throws -> ChatGPTSession? {
+    private static func waitForRenewal(client: String) async {
+        let pending = renewals.withLock { $0[client] }
+        _ = await pending?.result
+    }
+
+    static func restore(client: String, subject: String, using load: @escaping @Sendable (URLRequest) async throws -> Data) async throws -> ChatGPTSession? {
+        await waitForRenewal(client: client)
+        try Task.checkCancellation()
         let keychain = ChatGPTKeychain(clientID: client)
         guard var login = try keychain.read() else { return nil }
         guard login.subject == subject else { throw ChatGPTError.signIn }
         do {
             try login.grant.validate()
-            if login.needsRefresh { login = try await login.refreshed(using: load) }
+            if login.needsRefresh { login = try await login.refresh(using: load) }
+            try Task.checkCancellation()
             let models = try catalog(await load(request("models", grant: login.grant)))
             return ChatGPTSession(credentials: login, models: models)
         } catch let error as ChatGPTError where error == .signIn || error == .permission {
@@ -217,9 +248,8 @@ public actor ChatGPTSession {
         }
     }
 
-    private func close() async {
+    private func close() {
         signedOut = true
-        _ = await renewal?.result
     }
 
     public static let localLogoutMessage = "この Mac ではログアウトしました。OpenAI 側の失効を確認できません。ChatGPT の設定から連携を解除できます。"
@@ -249,6 +279,7 @@ public actor ChatGPTSession {
 
     @MainActor static func finishLogout(defaults: UserDefaults, using load: @Sendable (URLRequest) async throws -> Data) async throws -> Bool {
         guard let client = defaults.string(forKey: "chatGPTPendingLogout") else { return true }
+        await waitForRenewal(client: client)
         let keychain = ChatGPTKeychain(clientID: client)
         var confirmed = false
         if let refresh = try? keychain.read()?.grant.refresh_token, !refresh.isEmpty {
@@ -319,16 +350,7 @@ public actor ChatGPTSession {
     func currentGrant(using load: @escaping @Sendable (URLRequest) async throws -> Data) async throws -> Grant {
         try Task.checkCancellation()
         guard !signedOut else { throw ChatGPTError.signIn }
-        if credentials.needsRefresh {
-            if let renewal {
-                credentials = try await renewal.value
-            } else {
-                let task = Task { [credentials] in try await credentials.refreshed(using: load) }
-                renewal = task
-                defer { renewal = nil }
-                credentials = try await task.value
-            }
-        }
+        if credentials.needsRefresh { credentials = try await credentials.refresh(using: load) }
         try Task.checkCancellation()
         guard !signedOut else { throw ChatGPTError.signIn }
         return credentials.grant

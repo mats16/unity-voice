@@ -198,6 +198,9 @@ public enum DatabricksCLI {
                             if arguments.starts(with: ["auth", "login"]) {
                                 throw VoiceError("ログインが完了しませんでした。URL とブラウザの認証を確認してください。")
                             }
+                            if arguments.starts(with: ["current-user", "me"]) {
+                                throw VoiceError("Databricks のユーザーを確認できません。ログインし直すか、プロファイルの認証情報を確認してください。")
+                            }
                             if arguments.starts(with: ["auth", "profiles"]) {
                                 throw VoiceError("プロファイルを読み込めません。Databricks の設定ファイルを確認してください。")
                             }
