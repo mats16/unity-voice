@@ -80,6 +80,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
     var confirmPlan = false
     var showUsage = false
     private var signInTask: Task<Void, Never>?
+    private var restoreTask: Task<Void, Never>?
+    var restoringChatGPT: Bool { restoreTask != nil }
     var waitingForBrowser: Bool { signInTask != nil && databricksAttempt == nil }
     var configured: Bool { configuredProvider != nil }
     var privacyNote: String {
@@ -199,7 +201,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
             if firstLaunch { tour = .welcome }
             switch provider {
             case .databricks: await refreshWorkspaces()
-            case .chatGPT: await restoreChatGPT()
+            case .chatGPT: await restoreChatGPT()?.value
             }
             if firstLaunch || confirmPlan { showSettings() }
             else if !configured || !microphone || modifierState != .ready {
@@ -233,7 +235,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
             databricksRoute = .workspaces
             Task { await refreshWorkspaces() }
         case .chatGPT:
-            Task { await restoreChatGPT(interactive: true, restore: restore) }
+            _ = restoreChatGPT(interactive: true, restore: restore)
         }
     }
 
@@ -275,20 +277,29 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
         connections.move(fromOffsets: IndexSet(integer: index), toOffset: 0)
     }
 
-    private func restoreChatGPT(interactive: Bool = false, restore: @MainActor () async throws -> ChatGPTSession? = ChatGPTSession.restore) async {
-        guard !busy, !loginBusy, chatGPT == nil else { return }
+    private func restoreChatGPT(interactive: Bool = false,
+                                restore: @escaping @MainActor () async throws -> ChatGPTSession? = ChatGPTSession.restore) -> Task<Void, Never>? {
+        guard !busy, !loginBusy, chatGPT == nil else { return nil }
         loginBusy = true
-        do {
-            let session = try await restore()
-            chatGPTNeedsLogout = false
-            loginBusy = false
-            if let session { connect(session) }
-            else if interactive { signIn(clientID: ChatGPTSession.currentClient) }
-        } catch {
-            loginBusy = false
-            chatGPTNeedsLogout = !(error is ChatGPTSession.SignedOut)
-            message = error.localizedDescription
+        let task = Task {
+            defer { restoreTask = nil }
+            do {
+                try Task.checkCancellation()
+                let session = try await restore()
+                try Task.checkCancellation()
+                chatGPTNeedsLogout = false
+                loginBusy = false
+                if let session { connect(session) }
+                else if interactive { signIn(clientID: ChatGPTSession.currentClient) }
+            } catch {
+                loginBusy = false
+                guard !Task.isCancelled else { return }
+                chatGPTNeedsLogout = !(error is ChatGPTSession.SignedOut)
+                message = error.localizedDescription
+            }
         }
+        if interactive { restoreTask = task }
+        return task
     }
 
     private func connect(_ session: ChatGPTSession) {
@@ -315,12 +326,14 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
                 signInTask = nil
             }
             do {
+                try Task.checkCancellation()
                 let session = try await authenticate()
                 try Task.checkCancellation()
                 connect(session)
                 if tour == .welcome { tour = .access }
                 showSettings()
             } catch ChatGPTError.logoutRequired {
+                guard !Task.isCancelled else { return }
                 chatGPTNeedsLogout = true
                 message = ChatGPTError.logoutRequired.localizedDescription
             } catch {
@@ -330,6 +343,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
     }
 
     func cancelSignIn() {
+        restoreTask?.cancel()
         signInTask?.cancel()
         if databricksRoute == .newWorkspace {
             databricksRoute = provider == .databricks && selectedWorkspace != nil ? .account : .providers
@@ -417,8 +431,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
     }
 
     func signIn(to workspace: Workspace, via method: Workspace.SignInMethod,
-                using authenticate: @escaping @MainActor (Workspace, Workspace.SignInMethod) async throws -> Workspace.SignInResult
-                    = { try await $0.signIn($1) }) {
+                using authenticate: @escaping @MainActor (Workspace, Workspace.SignInMethod, () -> Void) async throws -> Workspace.SignInResult
+                    = { try await $0.signIn($1, beforeBrowserLogin: $2) }) {
         guard showingDatabricks, cliState == .ready, !busy, !loginBusy else { return }
         switch method {
         case .url: guard databricksRoute == .newWorkspace else { return }
@@ -426,7 +440,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
         }
         loginBusy = true
         message = ""
-        if workspace.name == selectedWorkspace?.name { databricksUserName = nil }
+        let active = provider == .databricks ? selectedWorkspace : nil
+        if workspace.name == active?.name && method == .profile { databricksUserName = nil }
         databricksAttempt = (workspace, method)
         signInTask = Task {
             defer {
@@ -435,7 +450,13 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
                 loginBusy = false
             }
             do {
-                let result = try await authenticate(workspace, method)
+                let result = try await authenticate(workspace, method) {
+                    // The CLI can replace this profile's credentials before we can verify the user.
+                    if workspace.name == active?.name {
+                        selectedWorkspace = nil
+                        databricksUserName = nil
+                    }
+                }
                 try Task.checkCancellation()
                 connections = result.connections
                 selectedWorkspace = result.workspace
@@ -445,6 +466,12 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
                 workspaceURL = ""
                 if method != .profile { showSettings() }
             } catch {
+                if let active, selectedWorkspace == nil {
+                    databricksRoute = .failed(active)
+                    message = "認証情報が変わった可能性があります。録音を再開するには、ログインをもう一度確認してください。"
+                    if !Task.isCancelled { message += "\n" + error.localizedDescription }
+                    return
+                }
                 guard !Task.isCancelled else { return }
                 if method != .url { databricksRoute = .failed(workspace) }
                 message = error.localizedDescription

@@ -202,19 +202,21 @@ public struct Workspace: Codable, Hashable, Sendable {
               let saved = try? destination(existing.workspace.host), saved.host == wanted.host,
               wanted.id == nil || wanted.id == saved.id else {
             throw VoiceError("univo プロファイルは別の接続先か認証方法で設定済みのため、上書きしません。"
-                             + "一覧から選ぶか、Databricks の設定ファイルの [univo] を確認してください。")
+                             + "一覧に接続先がない場合は、Databricks CLI で別名のプロファイルを作成し、一覧を再読み込みしてください。")
         }
         return existing
     }
 
-    package func signIn(_ method: SignInMethod) async throws -> SignInResult {
+    @MainActor package func signIn(_ method: SignInMethod, beforeBrowserLogin: () -> Void) async throws -> SignInResult {
         let before = try await Self.configuration()
         let target = try Self.signInTarget(method, for: self, connections: before.connections, config: before.config)
         var resolved = target.workspace
         if method != .profile {
-            await Self.clearTokens()
+            try Task.checkCancellation()
+            beforeBrowserLogin()
+            Self.clearTokens()
             _ = try await DatabricksCLI.run(target.workspace.loginArguments, seconds: 185)
-            await Self.clearTokens()
+            Self.clearTokens()
             let saved = try await Self.connections().filter { $0.workspace.name == target.workspace.name }
             guard saved.count == 1, saved[0].oauth,
                   let discovered = target.workspace.resolvedAfterLogin(in: saved.map(\.workspace)) else {

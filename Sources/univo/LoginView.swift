@@ -39,12 +39,12 @@ struct LoginView: View {
         VStack(alignment: .leading, spacing: 14) {
             if app.showingDatabricks {
                 databricksPage.transition(.opacity)
-            } else if app.waitingForBrowser || (app.provider == .chatGPT && app.loginBusy) {
+            } else if app.restoringChatGPT || app.waitingForBrowser || (app.provider == .chatGPT && app.loginBusy) {
                 HStack {
                     ProgressView().controlSize(.small)
                     Text(app.waitingForBrowser ? "ブラウザでログインを完了してください。" : "ChatGPT のログイン状態を確認中…")
                     Spacer()
-                    if app.waitingForBrowser { Button("キャンセル") { app.cancelSignIn() } }
+                    if app.restoringChatGPT || app.waitingForBrowser { Button("キャンセル") { app.cancelSignIn() } }
                 }
             } else if app.provider == .chatGPT, let session = app.chatGPT {
                 HStack {

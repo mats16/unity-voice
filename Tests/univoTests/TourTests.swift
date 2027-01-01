@@ -252,22 +252,22 @@ struct AppPreferenceTests {
         app.connections = [prod, dev, twin, Workspace(name: twin.name, host: "https://b.cloud.databricks.com")].map { ($0, true) }
         app.databricksRoute = .workspaces
         #expect(app.selectedWorkspace == nil && !app.configured)
-        app.signIn(to: twin, via: .profile) { _, _ in
+        app.signIn(to: twin, via: .profile) { _, _, _ in
             Issue.record("同名プロファイルでログインを試みました")
             throw CancellationError()
         }
         #expect(app.selectedWorkspace == nil && !app.loginBusy)
         app.provider = .chatGPT
         app.chatGPT = try sampleSession()
-        app.signIn(to: dev, via: .profile) { _, _ in throw VoiceError("接続できません") }
+        app.signIn(to: dev, via: .profile) { _, _, _ in throw VoiceError("接続できません") }
         while app.loginBusy { await Task.yield() }
         #expect(app.provider == .chatGPT && app.chatGPT != nil && app.selectedWorkspace == nil)
         #expect(app.databricksRoute == .failed(dev) && !app.message.isEmpty)
         app.leaveDatabricksRoute()
         let connections = app.connections
-        app.signIn(to: dev, via: .profile) { _, _ in (dev, connections, "user@example.com") }
+        app.signIn(to: dev, via: .profile) { _, _, _ in (dev, connections, "user@example.com") }
         #expect(app.loginBusy && app.selectedWorkspace == nil && app.databricksAttempt?.workspace == dev)
-        app.signIn(to: prod, via: .profile) { _, _ in
+        app.signIn(to: prod, via: .profile) { _, _, _ in
             Issue.record("ログイン中に別のログインを開始しました")
             throw CancellationError()
         }
@@ -281,11 +281,11 @@ struct AppPreferenceTests {
         #expect(app.chatGPT == nil && !app.confirmPlan)
         #expect(univo.App().databricksRoute == .account)
         app.databricksRoute = .workspaces
-        app.signIn(to: prod, via: .profile) { _, _ in (prod, connections, "other@example.com") }
+        app.signIn(to: prod, via: .profile) { _, _, _ in (prod, connections, "other@example.com") }
         app.cancelSignIn()
         while app.loginBusy { await Task.yield() }
         #expect(app.selectedWorkspace == dev && app.message.isEmpty)
-        app.signIn(to: prod, via: .profile) { _, _ in throw VoiceError("接続できません") }
+        app.signIn(to: prod, via: .profile) { _, _, _ in throw VoiceError("接続できません") }
         while app.loginBusy { await Task.yield() }
         #expect(app.selectedWorkspace == dev && defaults.data(forKey: "workspace") == stored)
         #expect(app.databricksRoute == .failed(prod))
@@ -299,7 +299,10 @@ struct AppPreferenceTests {
         #expect(app.databricksRoute == .account && app.configured)
         app.showWorkspaceURL()
         let candidate = try Workspace.newProfile(url: prod.host)
-        app.signIn(to: candidate, via: .url) { _, _ in (candidate, [(candidate, true)], "other@example.com") }
+        app.signIn(to: candidate, via: .url) { _, _, beforeLogin in
+            beforeLogin()
+            return (candidate, [(candidate, true)], "other@example.com")
+        }
         #expect(app.loginBusy)
         app.cancelSignIn()
         while app.loginBusy { await Task.yield() }
@@ -316,6 +319,44 @@ struct AppPreferenceTests {
         #expect((app.makeRecordingRun(.dictate)?.provider as? DatabricksProvider)?.expectedHost == dev.host)
         app.selectedWorkspace = nil
         #expect(univo.App().databricksRoute == .providers)
+    }
+
+    @Test func browserSignInRequiresReverificationAfterTheCLIStarts() async throws {
+        _ = NSApplication.shared
+        let defaults = UserDefaults.standard
+        let saved = ["workspace", "provider"].map { ($0, defaults.object(forKey: $0)) }
+        defer { for (key, value) in saved { defaults.set(value, forKey: key) } }
+        let app = univo.App()
+        let workspace = try Workspace.newProfile(url: "https://demo.cloud.databricks.com")
+        app.provider = .databricks
+        app.cliState = .ready
+        app.connections = [(workspace, true)]
+        app.selectedWorkspace = workspace
+        app.showWorkspaceURL()
+        app.signIn(to: workspace, via: .url) { _, _, _ in throw VoiceError("競合") }
+        while app.loginBusy { await Task.yield() }
+        app.leaveDatabricksRoute()
+        #expect(app.configured && app.selectedWorkspace == workspace)
+
+        for method in [Workspace.SignInMethod.browser, .url] {
+            if method == .url { app.showWorkspaceURL() }
+            app.signIn(to: workspace, via: method) { _, _, beforeLogin in
+                beforeLogin()
+                #expect(defaults.data(forKey: "workspace") == nil)
+                if method == .url { throw VoiceError("ユーザーを確認できません") }
+                app.cancelSignIn()
+                return (workspace, app.connections, "late@example.com")
+            }
+            while app.loginBusy { await Task.yield() }
+            #expect(app.databricksRoute == .failed(workspace) && !app.message.isEmpty)
+            #expect(app.makeRecordingRun(.dictate) == nil && app.databricksUserName == nil)
+            let reopened = univo.App()
+            reopened.connections = app.connections
+            #expect(reopened.selectedWorkspace == nil)
+            app.signIn(to: workspace, via: .profile) { _, _, _ in (workspace, app.connections, "verified@example.com") }
+            while app.loginBusy { await Task.yield() }
+            #expect(app.configured && app.databricksUserName == "verified@example.com")
+        }
     }
 
     @Test func failedChatGPTSwitchPreservesDatabricks() async throws {
@@ -336,21 +377,37 @@ struct AppPreferenceTests {
         app.connections = [(try Workspace.newProfile(url: "https://example.cloud.databricks.com"), true)]
         app.selectedWorkspace = app.profiles[0]
         app.tour = .translation
+        let session = try sampleSession()
+        for result in [session, nil] {
+            app.selectProvider(.chatGPT) {
+                app.windowWillClose(Notification(name: NSWindow.willCloseNotification))
+                await Task.yield()
+                return result
+            }
+            #expect(app.loginBusy && app.restoringChatGPT)
+            while app.restoringChatGPT { await Task.yield() }
+            #expect(!app.loginBusy && !app.waitingForBrowser && app.chatGPT == nil)
+            #expect(app.provider == .databricks && univo.App().provider == .databricks)
+        }
+        app.selectProvider(.chatGPT) {
+            Issue.record("キャンセル後に復元を開始しました")
+            return session
+        }
+        app.cancelSignIn()
+        while app.loginBusy { await Task.yield() }
+        #expect(!app.chatGPTNeedsLogout && app.message.isEmpty)
         let warning = ChatGPTSession.SignedOut(errorDescription: ChatGPTSession.localLogoutMessage)
         for failure in [CancellationError(), ChatGPTError.permission, warning] as [any Error] {
-            let (attempts, signal) = AsyncStream.makeStream(of: Bool.self)
-            app.selectProvider(.chatGPT) { signal.yield(true); throw failure }
-            for await _ in attempts { break }
+            app.selectProvider(.chatGPT) { throw failure }
+            while app.loginBusy { await Task.yield() }
             #expect((app.makeRecordingRun(.translate)?.provider as? DatabricksProvider)?.expectedHost == app.profiles[0].host)
             #expect(univo.App().provider == .databricks)
             #expect(app.chatGPTNeedsLogout == !(failure is ChatGPTSession.SignedOut))
         }
         #expect(app.message == ChatGPTSession.localLogoutMessage)
         app.databricksUserName = "dev@example.com"
-        let session = try sampleSession()
-        let (attempts, signal) = AsyncStream.makeStream(of: Bool.self)
-        app.selectProvider(.chatGPT) { signal.yield(true); return session }
-        for await _ in attempts { break }
+        app.selectProvider(.chatGPT) { session }
+        while app.loginBusy { await Task.yield() }
         #expect(app.provider == .chatGPT && univo.App().provider == .chatGPT)
         #expect(app.chatGPT != nil && app.databricksUserName == nil)
     }
