@@ -23,9 +23,10 @@ swift build -c release --product univo
 stage=$(mktemp -d "$PWD/.build/sign.XXXXXXXX")
 trap 'rm -rf "$stage"' EXIT
 next="$stage/univo.app"
-mkdir -p "$next/Contents/MacOS"
+mkdir -p "$next/Contents/MacOS" "$next/Contents/Resources"
 cp Info.plist "$next/Contents/"
 cp .build/release/univo "$next/Contents/MacOS/"
+cp -R .build/release/univo_univo.bundle "$next/Contents/Resources/"
 codesign --force --timestamp=none --sign "${identity:--}" "$next"
 codesign --verify --deep --strict "$next"
 if [[ -n "$requirement" ]]; then

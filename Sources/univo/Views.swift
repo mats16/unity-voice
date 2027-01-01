@@ -20,7 +20,7 @@ struct SettingsView: View {
                                 switch app.pane {
                                 case .general: general
                                 case .account:
-                                    section("Databricks", "person.crop.circle") { LoginView(app: app) }
+                                    section("整文・翻訳の接続先", "person.crop.circle") { LoginView(app: app) }
                                     privacy
                                 case .advanced: advanced
                                 case .result: result
@@ -31,6 +31,7 @@ struct SettingsView: View {
                         if !app.message.isEmpty {
                             Divider()
                             Text(app.message).textSelection(.enabled).padding(.vertical, 14)
+                            if app.showUsage { usageLink.padding(.bottom, 14) }
                         }
                     }
                     .padding(.horizontal, 38)
@@ -40,6 +41,11 @@ struct SettingsView: View {
         }
         .frame(width: 940, height: 640)
         .ignoresSafeArea()
+        .alert("ChatGPT プランを使用します", isPresented: $app.confirmPlan) {
+            Button("確認しました") { UserDefaults.standard.set(true, forKey: "chatGPTPlanConfirmed") }
+        } message: {
+            Text("練習を含む整文と翻訳に、ChatGPT の利用枠またはクレジットを使います。利用上限は ChatGPT の設定で管理できます。")
+        }
         .task(id: app.modifierState) {
             while !Task.isCancelled && app.modifierState == .needsPermission {
                 try? await Task.sleep(for: .seconds(1))
@@ -88,8 +94,8 @@ struct SettingsView: View {
     }
 
     @ViewBuilder private var general: some View {
-        if app.selected == nil || app.addingWorkspace {
-            SettingRow("接続先を選択してください", "音声入力と翻訳には Databricks を使います。") {
+        if !app.configured {
+            SettingRow("接続先を設定してください", "整文と翻訳に Databricks または ChatGPT を使います。") {
                 Button("アカウントを開く") { app.pane = .account; app.message = "" }
             }
         }
@@ -113,6 +119,26 @@ struct SettingsView: View {
     }
 
     @ViewBuilder private var advanced: some View {
+        if app.provider == .chatGPT {
+            section("ChatGPT", "slider.horizontal.3") {
+                if let session = app.chatGPT {
+                    SettingRow("モデル", "ChatGPT プランを使用中です。") {
+                        Picker("モデル", selection: $app.chatGPTModel) {
+                            ForEach(session.models, id: \.slug) { model in Text(model.display_name).tag(model.slug) }
+                        }.labelsHidden().frame(width: 245)
+                    }
+                    usageLink
+                } else {
+                    Button("アカウントを開いて ChatGPT にログイン") { app.pane = .account; app.message = "" }
+                }
+            }.disabled(app.busy || app.loginBusy)
+        } else {
+            databricksSettings
+        }
+        privacy
+    }
+
+    private var databricksSettings: some View {
         section("Unity Gateway", "slider.horizontal.3") {
             SettingRow("モデル", "音声入力と翻訳の両方に使います。") {
                 TextField("system.ai.…", text: $app.model).textFieldStyle(.roundedBorder).frame(width: 275)
@@ -128,11 +154,10 @@ struct SettingsView: View {
                 app.effort = Gateway.recommendedEffort
             }
         }.disabled(app.busy)
-        privacy
     }
 
     private var privacy: some View {
-        Text("音声はこの Mac で文字に変換します。文字起こしと整文・翻訳の指示を、選択したワークスペースの Unity Gateway に送ります。")
+        Text(app.privacyNote)
             .foregroundStyle(.secondary).lineSpacing(4)
     }
 
@@ -278,41 +303,112 @@ struct Keycaps: View {
     }
 }
 
+@MainActor var usageLink: some View {
+    Link("ChatGPT の利用状況を管理", destination: URL(string: "https://chatgpt.com/settings/usage")!)
+}
+
+private struct ProviderButton: ButtonStyle {
+    let provider: App.Provider
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        let ink = Color(red: 0.12, green: 0.11, blue: 0.11)
+        let shape = Capsule(style: .circular)
+        HStack(spacing: 14) {
+            if let url = Bundle.module.url(forResource: provider.rawValue.lowercased(), withExtension: "svg"),
+               let logo = NSImage(contentsOf: url) {
+                Image(nsImage: logo).renderingMode(.original)
+                    .resizable().scaledToFit().frame(width: 24, height: 24)
+                    .accessibilityHidden(true)
+            }
+            configuration.label.font(.system(size: 16, weight: .semibold))
+        }
+        .frame(minWidth: 232, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: 48)
+        .foregroundStyle(ink)
+        .background(.white, in: shape)
+        .overlay(shape.strokeBorder(ink.opacity(0.13)))
+        .contentShape(shape)
+        .opacity(!enabled ? 0.4 : configuration.isPressed ? 0.7 : 1)
+    }
+}
+
 struct LoginView: View {
     @Bindable var app: App
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            switch app.cliState {
-            case .missing:
-                Text("ログインには Databricks CLI が必要です。")
-                HStack {
-                    Button("インストール…") { app.confirmInstallation() }.buttonStyle(.borderedProminent)
-                    Button("CLI を再確認") { Task { await app.refresh() } }
-                }
-            case .installing:
+            if app.provider == .chatGPT && app.loginBusy {
                 HStack {
                     ProgressView().controlSize(.small)
-                    Text("Databricks CLI をインストール中…")
+                    Text(app.waitingForBrowser ? "ブラウザでログインを完了してください。" : "ChatGPT のログイン状態を確認中…")
+                    Spacer()
+                    if app.waitingForBrowser { Button("キャンセル") { app.cancelSignIn() } }
                 }
-            case .ready:
-                loginControls
+            } else if app.provider == .chatGPT, let session = app.chatGPT {
+                HStack {
+                    Label(session.email ?? "ChatGPT にログイン済み", systemImage: "checkmark.circle.fill").lineLimit(1)
+                    Spacer()
+                    Button("ログアウト") { app.signOut() }
+                }
+                Text("ChatGPT プランを使用中です。").foregroundStyle(.secondary)
+                usageLink
+                Button("Databricks に切り替える") { app.selectProvider(.databricks) }.buttonStyle(.link)
+            } else if app.provider == .databricks && (app.showWorkspace || app.configured || app.cliState == .installing) {
+                Text("Databricks").font(.headline)
+                databricksControls.disabled(app.loginBusy)
+                Button(app.configured ? "ChatGPT に切り替える" : "ログイン方法に戻る") {
+                    if app.configured { app.selectProvider(.chatGPT) }
+                    else { app.showWorkspace = false; app.message = "" }
+                }.buttonStyle(.link).disabled(app.loginBusy || app.cliState == .installing)
+            } else {
+                providerButtons.disabled(app.loginBusy)
             }
+        }.disabled(app.busy)
+    }
+
+    private var providerButtons: some View {
+        VStack(spacing: 15) {
+            Button(ChatGPTSession.needsConsent ? "ChatGPT プランの利用を許可" : "Continue with ChatGPT") {
+                app.selectProvider(.chatGPT)
+            }.buttonStyle(ProviderButton(provider: .chatGPT))
+            Button("Continue with Databricks") { app.selectProvider(.databricks) }
+                .buttonStyle(ProviderButton(provider: .databricks))
+            Text("ChatGPT ではプランの利用枠またはクレジットを使います。")
+                .font(.callout).foregroundStyle(.secondary)
+            if app.provider == .chatGPT && app.chatGPTRestoreFailed {
+                Button("ChatGPT からログアウト") { app.signOut() }.buttonStyle(.link)
+            } else if app.provider == .chatGPT && ChatGPTSession.hasRegistration {
+                Button("別のアカウントでログイン") { app.signIn(newAccount: true) }.buttonStyle(.link)
+            }
+        }.frame(maxWidth: 390).frame(maxWidth: .infinity, alignment: app.tour == nil ? .leading : .center)
+    }
+
+    @ViewBuilder private var databricksControls: some View {
+        switch app.cliState {
+        case .missing:
+            Text("Databricks を使うには CLI が必要です。")
+            HStack {
+                Button("インストール…") { app.confirmInstallation() }.buttonStyle(.borderedProminent)
+                Button("CLI を再確認") { Task { await app.refresh() } }
+            }
+        case .installing:
+            HStack {
+                ProgressView().controlSize(.small)
+                Text("Databricks CLI をインストール中…")
+            }
+        case .ready:
+            loginControls
         }
-        .disabled(app.busy || app.loginBusy)
     }
 
     @ViewBuilder private var loginControls: some View {
-        Picker("ログイン方法", selection: $app.addingWorkspace) {
-            Text("URL でログイン").tag(true)
-            Text("既存のプロファイル").tag(false)
-        }.labelsHidden().pickerStyle(.segmented).controlSize(.large)
         if app.addingWorkspace {
             TextField("ワークスペース URL", text: $app.workspaceURL,
                       prompt: Text("https://…cloud.databricks.com"))
                 .textFieldStyle(.roundedBorder).controlSize(.large)
                 .autocorrectionDisabled()
-            Text("ブラウザで認証し、新しいプロファイルを保存します。")
-                .font(.caption).foregroundStyle(.secondary)
+            Text("ブラウザで認証し、新しいプロファイルを保存します。").font(.caption).foregroundStyle(.secondary)
             Button { Task { await app.login() } } label: {
                 Text(app.loginBusy ? "認証中…" : "Databricks にログイン").frame(maxWidth: .infinity)
             }
@@ -332,9 +428,14 @@ struct LoginView: View {
                     .disabled(app.selected == nil)
             }
             if let selected = app.selected {
-                Text(selected.host).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                Text(selected.host).font(.caption).foregroundStyle(.secondary).textSelection(.enabled).lineLimit(2)
             }
         }
+        Button(app.addingWorkspace ? "既存のプロファイルを使う" : "ワークスペース URL でログイン") {
+            app.showWorkspace = true
+            app.addingWorkspace.toggle()
+            app.message = ""
+        }.buttonStyle(.link)
     }
 
 }

@@ -110,8 +110,15 @@ private func cli(_ arguments: [String], body: Data? = nil, host: String? = nil, 
 public struct Gateway: Sendable {
     public static let recommendedModel = "system.ai.gpt-6-luna"
     public static let recommendedEffort = "medium"
-    public let profile: String
-    public let expectedHost: String?
+    enum Backend: Sendable {
+        case databricks(profile: String, host: String?)
+        case chatGPT(ChatGPTSession)
+    }
+    let backend: Backend
+    public var expectedHost: String? {
+        if case let .databricks(_, host) = backend { return host }
+        return nil
+    }
     public let model: String
     public let effort: String
     public let locale: Locale
@@ -133,14 +140,23 @@ public struct Gateway: Sendable {
 
     public init(profile: String, expectedHost: String? = nil, model: String, effort: String, locale: Locale = Locale(identifier: "ja_JP"),
                 target: Locale? = nil, englishInstructions: Bool = true) {
-        self.profile = profile
-        self.expectedHost = expectedHost
+        self.backend = .databricks(profile: profile, host: expectedHost)
         self.model = model
         self.effort = effort
         self.locale = locale
         self.target = target
         self.englishInstructions = englishInstructions
         self.markup = englishInstructions || target != nil ? .plainFinal : .both
+    }
+
+    public init(chatGPT: ChatGPTSession, model: String, locale: Locale, target: Locale?) {
+        backend = .chatGPT(chatGPT)
+        self.model = model
+        effort = ""
+        self.locale = locale
+        self.target = target
+        englishInstructions = true
+        markup = .plainFinal
     }
 
     private var corrections: String {
@@ -223,20 +239,28 @@ public struct Gateway: Sendable {
     }
 
     func request(_ words: String) throws -> Data {
-        let name = model.components(separatedBy: ".")
-        guard !profile.isEmpty, name.count == 3, !name.contains(""),
-              !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        else { throw VoiceError("プロファイル、モデル名と文字起こしを確認してください。") }
+        guard !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw VoiceError("文字起こしが空です。") }
         var transcript = words
         if markup.tagsTranscript {
             let escaped = words.replacing("&", with: "&amp;").replacing("<", with: "&lt;").replacing(">", with: "&gt;")
             transcript = "<transcript>\(escaped)</transcript>"
         }
-        var json: [String: Any] = [
-            "model": model, "max_output_tokens": 4096,
-            "input": [["role":"system", "content":prompt], ["role":"user", "content":transcript]]
-        ]
-        if !effort.isEmpty { json["reasoning"] = ["effort": effort] }
+        let speech = ["role": "user", "content": transcript]
+        var json: [String: Any] = ["model": model]
+        switch backend {
+        case let .databricks(profile, _):
+            let name = model.components(separatedBy: ".")
+            guard !profile.isEmpty, name.count == 3, !name.contains("") else { throw VoiceError("プロファイルとモデル名を確認してください。") }
+            json["input"] = [["role": "system", "content": prompt], speech]
+            json["max_output_tokens"] = 4096
+            if !effort.isEmpty { json["reasoning"] = ["effort": effort] }
+        case .chatGPT(let session):
+            guard session.models.contains(where: { $0.slug == model }) else { throw VoiceError("ChatGPT のモデルを選び直してください。") }
+            json["instructions"] = prompt
+            json["input"] = [speech]
+            json["store"] = false
+            json["stream"] = true
+        }
         return try JSONSerialization.data(withJSONObject: json)
     }
 
@@ -288,7 +312,7 @@ public struct Gateway: Sendable {
     }
 
     func validateDestination(_ profiles: [Workspace]) throws {
-        guard let expectedHost else { return }
+        guard case let .databricks(profile, expectedHost?) = backend else { return }
         guard Workspace(name: profile, host: expectedHost).matches(profiles) else {
             throw VoiceError("接続先が変更されました。プロファイルを再読み込みして確認してください。")
         }
@@ -296,10 +320,14 @@ public struct Gateway: Sendable {
 
     public func format(_ words: String) async throws -> Result {
         try Task.checkCancellation()
-        if expectedHost != nil { try await validateDestination(Workspace.profiles()) }
-        let data = try await cli(["api", "post", "/ai-gateway/mlflow/v1/responses",
-                                  "--profile", profile, "--json", "@/dev/stdin"], body: request(words), host: expectedHost)
-        try Task.checkCancellation()
-        return try Self.parse(data)
+        switch backend {
+        case .chatGPT(let session): return try await session.respond(request(words))
+        case let .databricks(profile, expectedHost):
+            if expectedHost != nil { try await validateDestination(Workspace.profiles()) }
+            let data = try await cli(["api", "post", "/ai-gateway/mlflow/v1/responses",
+                                      "--profile", profile, "--json", "@/dev/stdin"], body: request(words), host: expectedHost)
+            try Task.checkCancellation()
+            return try Self.parse(data)
+        }
     }
 }
