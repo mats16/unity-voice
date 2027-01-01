@@ -42,10 +42,10 @@ Databricks の利用中に ChatGPT のログインをキャンセルしても、
 
 **Databricks** のログインに必要な CLI は、セットアップツアーと **設定** の **アカウント** からインストールできます。自分で[公式手順](https://docs.databricks.com/aws/en/dev-tools/cli/install)に沿って導入した場合は **CLI を再確認** を押します。
 
-univo はアプリの `PATH`、`/opt/homebrew/bin`、`/usr/local/bin`、`~/.local/bin` の順に CLI を探します。既存の CLI があればそのまま使います。見つからない場合は、インストールの承認後に次の方法を自動で選びます。
+univo はアプリの `PATH`、`/opt/homebrew/bin`、`/usr/local/bin`、`~/.local/bin` の順に CLI を探します。最後に Homebrew の `opt/databricks/bin` にも、実行中の univo と同じ CPU に対応した CLI があるか確認します。既存の CLI が見つかればそのまま使います。見つからない場合は、インストールの承認後に次の方法を自動で選びます。
 
-- Homebrew があれば `brew install databricks/tap/databricks` を実行します。
-- Homebrew がなければ、公式 GitHub から macOS 用の CLI 1.21.0 をダウンロードします。SHA-256 を照合し、`~/.local/bin/databricks` に保存します。管理者権限は不要です。既存のファイルやシェル設定は変更しません。
+- この Mac の実行環境に対応する Homebrew が見つかれば `brew install databricks/tap/databricks` を実行します。
+- 対応する Homebrew がない場合や、Homebrew の処理後も CLI が見つからない場合は、公式 GitHub から macOS 用の CLI 1.21.0 をダウンロードします。SHA-256 を照合し、`~/.local/bin/databricks` に保存します。管理者権限は不要です。既存のファイルやシェル設定は変更しません。
 
 ## 音声入力と翻訳
 

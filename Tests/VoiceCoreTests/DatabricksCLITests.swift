@@ -1,4 +1,5 @@
 import Foundation
+import MachO
 import Testing
 @testable import VoiceCore
 
@@ -22,12 +23,71 @@ import Testing
     #expect(DatabricksCLI.find(in: paths)?.path == a.path)
 }
 
-@Test func installUsesArchiveWithoutAnExecutableBrew() async throws {
+@Test func homebrewInstallSkipsTheOtherArchitecturesPrefix() {
+    let arm = URL(filePath: "/opt/homebrew/bin/brew")
+    let intel = URL(filePath: "/usr/local/Homebrew/bin/brew")
+    #if arch(arm64)
+    let (native, other) = (arm, intel)
+    #else
+    let (native, other) = (intel, arm)
+    #endif
+    #expect([other, native].filter(DatabricksCLI.supportsInstallation) == [native])
+    #expect(!DatabricksCLI.supportsInstallation(other))
+}
+
+@Test func unlinkedHomebrewCLIIsReusedAfterNormalSearchPaths() async throws {
+    let files = FileManager.default
+    let prefix = files.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? files.removeItem(at: prefix) }
+    let bin = prefix.appending(path: "bin")
+    let opt = prefix.appending(path: "opt/databricks/bin")
+    for directory in [bin, opt] {
+        try files.createDirectory(at: directory, withIntermediateDirectories: true)
+    }
+    let brew = bin.appending(path: "brew")
+    try """
+    #!/bin/sh
+    echo install >> "$0.calls"
+    /bin/ln -s /usr/bin/true "${0%/*}/../opt/databricks/bin/databricks"
+    exit 1
+    """.write(to: brew, atomically: true, encoding: .utf8)
+    try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: brew.path)
+    let cli = opt.appending(path: "databricks")
+    var header = mach_header_64()
+    header.magic = MH_MAGIC_64
+    header.filetype = UInt32(MH_EXECUTE)
+    #if arch(arm64)
+    header.cputype = CPU_TYPE_X86_64
+    #else
+    header.cputype = CPU_TYPE_ARM64
+    #endif
+    try withUnsafeBytes(of: &header) { try Data($0).write(to: cli) }
+    try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: cli.path)
+    #expect(DatabricksCLI.find(in: [bin.path]) == nil)
+    try files.removeItem(at: cli)
+    try await DatabricksCLI.install(in: [bin.path]) {
+        Issue.record("opt に CLI がある場合は ZIP をダウンロードしない")
+    }
+    try await DatabricksCLI.install(in: [bin.path]) {
+        Issue.record("既存の CLI を使う場合はダウンロードしない")
+    }
+    #expect(try String(contentsOf: bin.appending(path: "brew.calls"), encoding: .utf8) == "install\n")
+    #expect(DatabricksCLI.find(in: [bin.path])?.path == cli.path)
+    let other = prefix.appending(path: "databricks")
+    try files.createSymbolicLink(at: other, withDestinationURL: cli)
+    #expect(DatabricksCLI.find(in: [bin.path, prefix.path])?.path == other.path)
+}
+
+@Test(arguments: ["", "#!/bin/sh\nexit 1", "#!/bin/sh\nexit 0", "#!/nonexistent/brew"])
+func installUsesArchiveWhenBrewCannotInstall(_ script: String) async throws {
     let files = FileManager.default
     let bin = files.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? files.removeItem(at: bin) }
     try files.createDirectory(at: bin, withIntermediateDirectories: true)
-    try Data().write(to: bin.appending(path: "brew"))
+    let brew = bin.appending(path: "brew")
+    try script.write(to: brew, atomically: true, encoding: .utf8)
+    if !script.isEmpty { try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: brew.path) }
+    await #expect(throws: VoiceError.self) { try await DatabricksCLI.install(in: [bin.path]) {} }
     try await DatabricksCLI.install(in: [bin.path]) {
         try files.createSymbolicLink(at: bin.appending(path: "databricks"), withDestinationURL: URL(filePath: "/usr/bin/true"))
     }
@@ -40,29 +100,21 @@ import Testing
     defer { try? files.removeItem(at: bin) }
     try files.createDirectory(at: bin, withIntermediateDirectories: true)
     let brew = bin.appending(path: "brew")
-    func stub(_ script: String) throws {
-        try ("#!/bin/sh\n" + script).write(to: brew, atomically: true, encoding: .utf8)
-        try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: brew.path)
-    }
-    func install() async throws {
-        try await DatabricksCLI.install(in: [bin.path]) {
-            Issue.record("Homebrew がある場合は ZIP をダウンロードしない")
-        }
-    }
-
-    try stub("exit 1")
-    await #expect(throws: VoiceError.self) { try await install() }
-    try stub("exit 0")
-    await #expect(throws: VoiceError.self) { try await install() }
-    try stub("""
+    try """
+    #!/bin/sh
+    echo install >> "$0.calls"
     [ "$#" = 2 ] && [ "$1" = install ] && [ "$2" = databricks/tap/databricks ] || exit 1
     [ "$HOMEBREW_NO_INSTALL_UPGRADE" = 1 ] && [ "$HOMEBREW_NO_INSTALL_CLEANUP" = 1 ] || exit 1
     /bin/ln -s /usr/bin/true "${0%/*}/databricks"
-    """)
-    try await install()
+    """.write(to: brew, atomically: true, encoding: .utf8)
+    try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: brew.path)
+    for _ in 0..<2 {
+        try await DatabricksCLI.install(in: [bin.path]) {
+            Issue.record("Homebrew で CLI を導入できた場合は ZIP をダウンロードしない")
+        }
+    }
+    #expect(try String(contentsOf: bin.appending(path: "brew.calls"), encoding: .utf8) == "install\n")
     #expect(DatabricksCLI.find(in: [bin.path])?.path == bin.appending(path: "databricks").path)
-    try stub("exit 1")
-    try await install()
 }
 
 @Test func rejectsCorruptArchiveBeforeWriting() async throws {
