@@ -39,6 +39,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
         didSet { message = ""; practiceText = ""; updateMenu() }
     }
     var practiceText = ""
+    @ObservationIgnored weak var practiceEditor: NSTextView?
     private(set) var pausedPractice: (step: TourStep, text: String)?
     private var activeTour: TourStep? {
         if tour?.mode != nil && !settings.isKeyWindow { return nil }
@@ -596,6 +597,14 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
         let delivery: RecordingRun.Delivery = activeTour == nil
             ? .external(Destination.capture()) : .practice(PracticeDestination(settings))
         return RecordingRun(provider: provider, formatter: formatter, delivery: delivery)
+    }
+
+    @objc func togglePracticeRecording() {
+        guard settings.isKeyWindow, let mode = tour?.mode else { return }
+        if let practiceEditor, practiceEditor.window === settings {
+            settings.makeFirstResponder(practiceEditor)
+        }
+        toggleRecording(mode)
     }
 
     func toggleRecording(_ mode: Mode) {

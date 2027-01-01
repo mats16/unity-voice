@@ -46,32 +46,48 @@ struct Destination {
 
     enum Insertion { case inserted, unavailable, unconfirmed }
 
+    var isWebField: Bool {
+        // Chromium also exposes DOM attributes on its native address bar.
+        var element = field
+        var visited = Set<AXUIElement>()
+        while visited.insert(element).inserted,
+              let parent = Self.attribute(element, kAXParentAttribute),
+              CFGetTypeID(parent) == AXUIElementGetTypeID() {
+            element = parent as! AXUIElement
+            let role = Self.attribute(element, kAXRoleAttribute) as? String
+            if role == "AXWebArea" { return true }
+            if role == kAXWindowRole { break }
+        }
+        return false
+    }
+
     func insert(_ text: String) async -> Insertion {
         var writable = DarwinBoolean(false)
         let key = kAXSelectedTextAttribute as CFString
         guard AXUIElementIsAttributeSettable(field, key, &writable) == .success, writable.boolValue else { return .unavailable }
         // WebKit and Chromium can accept AXSelectedText writes without changing the editor.
-        var attributes: CFArray?
-        AXUIElementCopyAttributeNames(field, &attributes)
-        let web = (attributes as? [String])?.contains(kAXDOMIdentifierAttribute as String) == true
-        guard let now = Self.capture(), now.pid == pid, CFEqual(now.field, field),
-              now.selection == selection else { return .unavailable }
-        if web {
+        var events: (down: CGEvent, up: CGEvent)?
+        if isWebField {
             guard let down = CGEvent(keyboardEventSource: nil, virtualKey: 0xff, keyDown: true),
                   let up = CGEvent(keyboardEventSource: nil, virtualKey: 0xff, keyDown: false) else { return .unavailable }
             down.flags = []
             up.flags = []
             let units = Array(text.utf16)
             down.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
-            down.postToPid(pid)
-            up.postToPid(pid)
+            events = (down, up)
+        }
+        guard let now = Self.capture(), now.pid == pid, CFEqual(now.field, field),
+              now.selection == selection else { return .unavailable }
+        if let events {
+            events.down.postToPid(pid)
+            events.up.postToPid(pid)
         } else if AXUIElementSetAttributeValue(field, key, text as CFString) != .success {
             return .unconfirmed
         }
 
         let end = selection.location + text.utf16.count
-        for _ in 0..<(web ? 8 : 1) {
-            if web { try? await Task.sleep(for: .milliseconds(25)) }
+        for _ in 0..<(events == nil ? 1 : 8) {
+            if events != nil { try? await Task.sleep(for: .milliseconds(25)) }
             guard !Task.isCancelled, let after = Self.capture(), after.pid == pid,
                   CFEqual(after.field, field) else { return .unconfirmed }
             if after.selection.location == end && after.selection.units.isEmpty { return .inserted }

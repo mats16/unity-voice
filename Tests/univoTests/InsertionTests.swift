@@ -26,6 +26,7 @@ struct InsertionTests {
             guard attribute(field, kAXSelectedTextAttribute) as? String == "BC" else { continue }
             let target = try #require(Destination.capture())
             try #require(NSWorkspace.shared.frontmostApplication?.processIdentifier == child.processIdentifier)
+            #expect(target.isWebField == (kind == "web"))
             let result = await target.insert("日本語🍎\n次の行")
             try #require(result == .inserted)
             #expect(attribute(field, kAXValueAttribute) as? String == "a日本語🍎\n次の行d")

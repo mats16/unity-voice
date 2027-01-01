@@ -171,6 +171,23 @@ struct AppPreferenceTests {
         let chat = try #require(app.makeRecordingRun(.translate))
         #expect(chat.formatter.target?.identifier == app.targetLanguage)
         #expect(chat.provider is ChatGPTProvider)
+        let model = UserDefaults.standard.string(forKey: "chatGPTModel")
+        defer { UserDefaults.standard.set(model, forKey: "chatGPTModel") }
+        app.chatGPTModel = "test"
+        app.tour = .translation
+        window.focused = true
+        app.practiceEditor = editor
+        let button = NSButton(title: "録音して試す", target: app, action: #selector(app.togglePracticeRecording))
+        editor.addSubview(button)
+        editor.setSelectedRange(NSRange(location: 1, length: 5))
+        try #require(window.makeFirstResponder(button) && window.firstResponder === button)
+        button.performClick(nil)
+        let started = app.phase.run
+        app.cancel() // Cancel before yielding to the microphone task.
+        try #require(window.firstResponder === editor)
+        let keyboardRun = try #require(started)
+        await app.deliver(keyboardRun, words: "こんにちは", output: "Hi")
+        #expect(editor.string == "前Hi world後")
         app.chatGPT = nil
         #expect(!app.configured && app.makeRecordingRun(.dictate) == nil)
         #expect((normal.provider as? DatabricksProvider)?.expectedHost == workspace.host)
@@ -348,6 +365,7 @@ struct AppPreferenceTests {
             try await snapshot(String(describing: step))
             if step.mode != nil {
                 let editor = try #require(window.firstResponder as? NSTextView)
+                #expect(app.practiceEditor === editor)
                 #expect(editor.isEditable && editor.string.isEmpty)
                 editor.insertText("明日の打ち合わせは4時からです。", replacementRange: editor.selectedRange())
                 if step == .message { try await snapshot("practice-filled") }

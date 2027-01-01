@@ -233,8 +233,8 @@ struct TourView: View {
             if !app.message.isEmpty { notice }
             Spacer(minLength: 0)
             HStack {
-                if let mode = step.mode {
-                    Button { app.toggleRecording(mode) } label: {
+                if step.mode != nil {
+                    Button(action: app.togglePracticeRecording) {
                         Label(app.recording ? "録音を停止" : "録音して試す", systemImage: app.recording ? "stop.fill" : "mic")
                     }.controlSize(.large).disabled(app.busy && !app.recording)
                 }
@@ -290,6 +290,9 @@ struct TourView: View {
                     .font(.system(size: 16))
                     .scrollContentBackground(.hidden)
                     .focused($practiceFocused)
+                    .onChange(of: practiceFocused) {
+                        if practiceFocused { app.practiceEditor = app.settings.firstResponder as? NSTextView }
+                    }
                     .accessibilityLabel("練習用の入力欄")
                     .padding(10).frame(height: 160)
                     .overlay(RoundedRectangle(cornerRadius: 11)
