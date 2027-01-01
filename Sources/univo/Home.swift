@@ -35,7 +35,7 @@ struct HomeView: View {
             }
             if !app.configured || !app.microphone || app.modifierState != .ready {
                 Button {
-                    app.pane = app.configured ? .general : .account
+                    app.presentPreferences(app.configured ? .general : .account)
                 } label: {
                     Label(!app.configured ? "アカウントで接続先を選択する" :
                            !app.microphone ? "設定でマイクを許可する" : "ショートカットの設定を確認する",
@@ -46,9 +46,14 @@ struct HomeView: View {
                     .foregroundStyle(.secondary)
             }
             HStack(spacing: 14) {
-                shortcut(.dictionary, "book.closed", "辞書", app.dictionary.isEmpty ? "よく使う名前や用語を登録" : "\(app.dictionary.count) 件の登録")
-                shortcut(.general, "text.viewfinder", "ディープコンテキスト",
-                         !app.deepContext ? "オフ" : app.screenAllowed && app.trusted ? "オン" : "アクセス許可が必要です")
+                shortcut("book.closed", "辞書", app.dictionary.isEmpty ? "よく使う名前や用語を登録" : "\(app.dictionary.count) 件の登録") {
+                    app.pane = .dictionary
+                    app.message = ""
+                }
+                shortcut("text.viewfinder", "ディープコンテキスト",
+                         !app.deepContext ? "オフ" : app.screenAllowed && app.trusted ? "オン" : "アクセス許可が必要です") {
+                    app.presentPreferences(.general)
+                }
             }
             HStack {
                 Text("直前の結果").font(.system(size: 17, weight: .bold))
@@ -71,11 +76,8 @@ struct HomeView: View {
         }.padding(.horizontal, 2)
     }
 
-    private func shortcut(_ pane: App.Pane, _ icon: String, _ title: String, _ detail: String) -> some View {
-        Button {
-            app.pane = pane
-            app.message = ""
-        } label: {
+    private func shortcut(_ icon: String, _ title: String, _ detail: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     Image(systemName: icon).font(.title2)

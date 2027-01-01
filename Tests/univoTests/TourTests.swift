@@ -216,11 +216,11 @@ struct AppPreferenceTests {
         app.showResult()
         app.chatGPT = nil
         app.toggleRecording(.dictate)
-        #expect(app.pane == .account && !app.busy)
+        #expect(app.preferences == .account && !app.busy)
         app.startTour()
         #expect(app.tour == .list && app.practiceText == "メモ")
         app.toggleRecording(.dictate)
-        #expect(app.tour == nil && app.pane == .account)
+        #expect(app.tour == nil && app.preferences == .account)
         app.startTour()
         #expect(app.tour == .list && app.practiceText == "メモ")
         let savedModel = UserDefaults.standard.string(forKey: "chatGPTModel")
@@ -231,10 +231,13 @@ struct AppPreferenceTests {
         app.customChatGPT = true
         app.chatGPTModel = ""
         app.toggleRecording(.dictate)
-        #expect(!app.busy && app.tour == nil && app.pane == .advanced)
+        #expect(!app.busy && app.tour == nil && app.preferences == .advanced)
         app.startTour()
         #expect(app.tour == .list && app.practiceText == "メモ")
         app.openSettings()
+        #expect(app.preferences == .general && app.pane == .history)
+        app.dismissPreferences()
+        #expect(app.preferences == nil && app.pausedPractice?.text == "メモ")
         app.settings.close()
         #expect(app.pausedPractice == nil && app.practiceText.isEmpty)
     }
@@ -409,12 +412,17 @@ struct AppPreferenceTests {
             #expect(!app.loginBusy && !app.waitingForBrowser && app.chatGPT == nil)
             #expect(app.provider == .databricks && univo.App().provider == .databricks)
         }
+        app.pane = .dictionary
+        app.presentPreferences(.general)
+        app.presentPreferences(.account)
+        #expect(app.preferences == .account && app.pane == .dictionary)
         app.selectProvider(.chatGPT) {
             Issue.record("キャンセル後に復元を開始しました")
             return session
         }
-        app.cancelSignIn()
+        app.dismissPreferences()
         while app.loginBusy { await Task.yield() }
+        #expect(app.preferences == nil && app.pane == .dictionary)
         #expect(!app.chatGPTNeedsLogout && app.message.isEmpty)
         let warning = ChatGPTSession.SignedOut(errorDescription: ChatGPTSession.localLogoutMessage)
         for failure in [CancellationError(), ChatGPTError.permission, warning] as [any Error] {
@@ -671,9 +679,9 @@ struct AppPreferenceTests {
         app.cliState = .missing
         try await snapshot("databricks-missing-cli")
         app.tour = nil
-        app.pane = .account
+        app.presentPreferences(.account)
         try await snapshot("account-missing-cli")
-        app.pane = .general
+        app.presentPreferences(.general)
         app.tour = .welcome
         app.cliState = .ready
         app.connections = savedConnections
@@ -689,7 +697,7 @@ struct AppPreferenceTests {
         app.dictionary = [:]
         app.pane = .home
         try await snapshot("home")
-        app.pane = .general
+        app.presentPreferences(.general)
         try await snapshot("settings")
         app.microphoneID = "disconnected-test-input"
         try await snapshot("settings-microphone-missing")
@@ -697,6 +705,7 @@ struct AppPreferenceTests {
         app.shortcutStyle = .capsLock
         try await snapshot("settings-caps-lock")
         app.shortcutStyle = .fn
+        app.dismissPreferences()
         app.pane = .history
         try await snapshot("result-empty")
         for item in [
@@ -709,14 +718,18 @@ struct AppPreferenceTests {
         try await snapshot("history")
         window.appearance = NSAppearance(named: .darkAqua)
         try await snapshot("history-dark")
-        app.pane = .general
+        app.presentPreferences(.general)
         try await snapshot("settings-dark")
         window.appearance = NSAppearance(named: .aqua)
+        app.dismissPreferences()
         app.pane = .dictionary
         app.dictionary = [:]
         try await snapshot("dictionary-empty")
         app.dictionary = ["ゆにぼ": "univo", "データブリックス": "Databricks", "ディープコンテキスト": "Deep Context"]
         try await snapshot("dictionary")
+        app.presentPreferences(.general)
+        try await snapshot("settings-over-dictionary")
+        app.dismissPreferences()
         app.pane = .home
         try await snapshot("home-recent")
         window.appearance = NSAppearance(named: .darkAqua)
@@ -729,10 +742,10 @@ struct AppPreferenceTests {
         try await snapshot("history-recovery")
         app.history.setRetention(.week)
         app.customDatabricks = true
-        app.pane = .advanced
+        app.presentPreferences(.advanced)
         try await snapshot("databricks-advanced")
         app.chatGPTClients = ["test-12345678"]
-        app.pane = .account
+        app.presentPreferences(.account)
         try await snapshot("databricks-saved-account")
         app.connections = [(many[0], false)]
         try await snapshot("databricks-cli-account")
@@ -754,7 +767,7 @@ struct AppPreferenceTests {
         app.chatGPTNeedsLogout = false
         app.chatGPTClients = []
         app.message = ""
-        app.pane = .general
+        app.presentPreferences(.general)
         app.trusted = false
         app.modifierState = .needsPermission
         try await snapshot("settings-pending")
@@ -771,7 +784,7 @@ struct AppPreferenceTests {
         app.tour = .welcome
         try await snapshot("chatgpt")
         app.tour = nil
-        app.pane = .account
+        app.presentPreferences(.account)
         try await snapshot("chatgpt-account")
         app.chatGPTNeedsLogout = true
         try await snapshot("chatgpt-offline")
@@ -784,7 +797,7 @@ struct AppPreferenceTests {
         app.chatGPT = session
         try await snapshot("chatgpt-connected")
         app.tour = nil
-        app.pane = .advanced
+        app.presentPreferences(.advanced)
         #expect(session.models.contains { $0.slug == app.chatGPTModel })
         app.customChatGPT = true
         try await snapshot("chatgpt-advanced")
@@ -800,7 +813,7 @@ struct AppPreferenceTests {
         app.tour = .welcome
         try await snapshot("databricks-dark")
         app.tour = nil
-        app.pane = .account
+        app.presentPreferences(.account)
         app.databricksRoute = .account
         try await snapshot("databricks-account-dark")
     }

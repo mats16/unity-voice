@@ -25,21 +25,28 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
 
     enum Pane: String {
         case home = "ホーム", history = "履歴", dictionary = "辞書"
+        var icon: String {
+            switch self {
+            case .home: "house"
+            case .history: "clock.arrow.circlepath"
+            case .dictionary: "book.closed"
+            }
+        }
+    }
+    enum Preferences: String {
         case general = "設定", account = "アカウント", advanced = "開発者設定"
         var icon: String {
             switch self {
             case .general: "gearshape"
             case .account: "person.crop.circle"
-            case .home: "house"
-            case .history: "clock.arrow.circlepath"
-            case .dictionary: "book.closed"
             case .advanced: "slider.horizontal.3"
             }
         }
     }
     var pane = Pane.home
+    var preferences: Preferences?
     var tour: TourStep? {
-        didSet { message = ""; practiceText = ""; updateMenu() }
+        didSet { preferences = nil; message = ""; practiceText = ""; updateMenu() }
     }
     var practiceText = ""
     @ObservationIgnored weak var practiceEditor: NSTextView?
@@ -235,7 +242,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
             }
             if firstLaunch || confirmPlan { showSettings() }
             else if !configured || !microphone || modifierState != .ready {
-                pane = !configured ? .account : .general
+                preferences = !configured ? .account : .general
                 showSettings()
             }
         }
@@ -580,12 +587,31 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
     }
 
     @objc func openHome() { open(.home) }
-    @objc func openSettings() { open(.general) }
+    @objc func openSettings() {
+        if !busy && !loginBusy { presentPreferences(.general) }
+        showSettings()
+    }
     @objc func showResult() { open(.history) }
 
-    private func selectPane(_ page: Pane) {
+    private func leaveTour() {
         if let tour, tour.mode != nil { pausedPractice = (tour, practiceText) }
         tour = nil
+    }
+
+    func presentPreferences(_ page: Preferences) {
+        if tour != nil { leaveTour() }
+        preferences = page
+        message = ""
+    }
+
+    func dismissPreferences() {
+        cancelSignIn()
+        preferences = nil
+        message = ""
+    }
+
+    private func selectPane(_ page: Pane) {
+        leaveTour()
         pane = page
     }
 
@@ -611,10 +637,13 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
         guard !busy, !loginBusy else { return }
         UserDefaults.standard.set(true, forKey: "tourCompleted")
         tour = nil
-        open(configured ? .home : .account)
+        pane = .home
+        if !configured { preferences = .account }
+        showSettings()
     }
     func windowWillClose(_ notification: Notification) {
         history.recovery = nil
+        preferences = nil
         cancelSignIn()
         pausedPractice = nil
         if tour != nil {
@@ -729,13 +758,14 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
         guard canStartRecording(mode) else { return }
         if provider == .databricks && DatabricksCLI.executable == nil { cliState = .missing }
         guard let run = makeRecordingRun(mode) else {
-            selectPane(.account)
+            presentPreferences(.account)
             message = (showingDatabricks ? Provider.databricks : provider).labels.connectionPrompt
             showSettings()
             return
         }
         guard !run.provider.model.isEmpty else {
-            open(.advanced)
+            presentPreferences(.advanced)
+            showSettings()
             message = "モデル名を入力してください。"
             return
         }
@@ -852,7 +882,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
             switch speech {
             case .noSpeech: message = "発話を検出できませんでした。もう一度録音してください。"
             case .microphoneUnavailable:
-                selectPane(.general)
+                presentPreferences(.general)
                 message = "選択したマイクが使えません。再接続するか、設定で別のマイクを選んでください。"
             case .notRecording: message = "録音できませんでした。マイクの接続を確認してください。"
             case .interrupted: message = "録音が中断されました。マイクを確認して再録音してください。"
