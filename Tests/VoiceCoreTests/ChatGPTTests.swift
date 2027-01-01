@@ -166,6 +166,42 @@ func chatGPTKeychainRestoresRotatesAndSignsOut() async throws {
     }
     #expect(retried != nil)
     try keychain.save(expired, initial: false)
+    let previous = ChatGPTSession(credentials: expired, models: try ChatGPTSession.catalog(models))
+    let (rotating, startedRefresh) = AsyncStream.makeStream(of: Void.self)
+    let (pending, complete) = AsyncStream.makeStream(of: Data.self)
+    let recording = Task {
+        defer { startedRefresh.finish() }
+        return try await previous.currentGrant { _ in
+            startedRefresh.yield(())
+            guard let data = await pending.first(where: { _ in true }) else { throw CancellationError() }
+            return data
+        }
+    }
+    for await _ in rotating { break }
+    recording.cancel()
+    let returning = Task {
+        try await ChatGPTSession.restore(client: client, subject: "test") { request in
+            guard request.url?.path == "/v1/models" else {
+                Issue.record("更新中のトークンを再使用しました")
+                throw ChatGPTError.signIn
+            }
+            #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer resumed")
+            return models
+        }
+    }
+    try await Task.sleep(for: .milliseconds(100))
+    complete.yield(Data(#"{"access_token":"resumed","refresh_token":"after-switch","token_type":"Bearer","expires_in":3600}"#.utf8))
+    complete.finish()
+    await #expect(throws: CancellationError.self) { try await recording.value }
+    #expect(try await returning.value != nil)
+    #expect(try keychain.read()?.grant.refresh_token == "after-switch")
+    let stale = ChatGPTSession(credentials: expired, models: try ChatGPTSession.catalog(models))
+    let latest = try await stale.currentGrant { _ in
+        Issue.record("更新済みの認証情報を再度更新しました")
+        throw ChatGPTError.signIn
+    }
+    #expect(latest.access_token == "resumed")
+    try keychain.save(expired, initial: false)
     let session = ChatGPTSession(credentials: expired, models: try ChatGPTSession.catalog(models))
     let (started, signal) = AsyncStream.makeStream(of: Bool.self)
     let (responses, reply) = AsyncStream.makeStream(of: Data.self)
