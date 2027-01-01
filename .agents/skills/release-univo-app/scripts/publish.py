@@ -1,0 +1,95 @@
+#!/usr/bin/env python3
+import argparse
+import json
+import plistlib
+import subprocess
+import tempfile
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+REPO = "mats16/univo"
+BASE = f"https://github.com/{REPO}/releases"
+SIGN = ".build/artifacts/sparkle/Sparkle/bin/sign_update"
+NS = "{http://www.andymatuschak.org/xml-namespaces/sparkle}"
+
+
+def output(*args):
+    return subprocess.check_output(args, text=True).strip()
+
+
+def require(condition, message):
+    if not condition:
+        raise SystemExit(message)
+
+
+def verify(directory, tmp, version, info):
+    feed = directory / "appcast.xml"
+    archive = directory / f"univo-{version}.zip"
+    output(SIGN, "--account", "univo", "--verify", feed)
+    item, = ET.parse(feed).findall("channel/item")
+    enclosure = item.find("enclosure")
+    require(item.findtext(NS + "version") == info["CFBundleVersion"] and
+            item.findtext(NS + "shortVersionString") == version, "Wrong feed version")
+    require(enclosure.get("url") == f"{BASE}/download/v{version}/{archive.name}" and
+            int(enclosure.get("length")) == archive.stat().st_size, "Wrong ZIP URL or size")
+    output(SIGN, "--account", "univo", "--verify", archive, enclosure.attrib[NS + "edSignature"])
+    output("ditto", "-x", "-k", archive, tmp)
+    app = tmp / "univo.app"
+    require(plistlib.loads((app / "Contents/Info.plist").read_bytes()) == info, "Wrong app metadata")
+    output("codesign", "--verify", "--deep", "--strict", app)
+    output("xcrun", "stapler", "validate", app)
+    output("spctl", "--assess", "--type", "execute", app)
+    return feed, archive
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("directory", type=Path)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--publish", action="store_true")
+    mode.add_argument("--verify-live", action="store_true")
+    args = parser.parse_args()
+    directory = args.directory
+    info = plistlib.loads(Path("Info.plist").read_bytes())
+    version = info["CFBundleShortVersionString"]
+    tag = f"v{version}"
+    head = output("git", "rev-parse", "HEAD")
+    require((directory / "commit").read_text().strip() == head, "Build does not match HEAD")
+    require(info["SUFeedURL"] == f"{BASE}/latest/download/appcast.xml", "Unexpected update feed")
+    with tempfile.TemporaryDirectory() as temp:
+        tmp = Path(temp)
+        feed, archive = verify(directory, tmp, version, info)
+        print(f"Verified {tag} build {info['CFBundleVersion']} at {head}", flush=True)
+        if args.publish:
+            require(not output("git", "status", "--porcelain"), "Dirty worktree")
+            require(output("gh", "repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner") == REPO,
+                    "Wrong repository")
+            require(head in output("git", "ls-remote", "--heads", "origin").split(), "Push HEAD first")
+            require(not output("git", "ls-remote", "origin", f"refs/tags/{tag}"), "Tag exists")
+            releases = json.loads(output("gh", "release", "list", "-R", REPO, "--limit", "100",
+                                         "--json", "tagName,isLatest"))
+            require(all(r["tagName"] != tag for r in releases), "Release or draft exists")
+            latest = next((r["tagName"] for r in releases if r["isLatest"]), None)
+            if releases:
+                require(latest, "Could not establish latest stable release")
+                previous = output("gh", "api", f"repos/{REPO}/contents/Info.plist?ref={latest}",
+                                  "-H", "Accept: application/vnd.github.raw+json")
+                previous = plistlib.loads(previous.encode())
+                for key in ("CFBundleIdentifier", "SUPublicEDKey", "SUFeedURL"):
+                    require(info[key] == previous[key], f"Changed {key} since {latest}")
+                require(int(info["CFBundleVersion"]) > int(previous["CFBundleVersion"]), "Increase CFBundleVersion")
+            notes = directory / f"univo-{version}.md"
+            require(notes.read_text().strip(), "Missing release notes")
+            print(output("gh", "release", "create", tag, archive, feed, "-R", REPO, "--target", head,
+                         "--title", f"univo {version}", "--notes-file", notes, "--latest"))
+        if args.publish or args.verify_live:
+            require(output("gh", "api", f"repos/{REPO}/commits/{tag}", "--jq", ".sha") == head, "Wrong tag")
+            for path in (feed, archive):
+                url = info["SUFeedURL"] if path == feed else f"{BASE}/download/{tag}/{path.name}"
+                output("curl", "-fsSL", "--retry", "3", url, "-o", tmp / path.name)
+                output("cmp", path, tmp / path.name)
+            print(f"Verified public downloads at {BASE}/tag/{tag}")
+
+
+if __name__ == "__main__":
+    main()
