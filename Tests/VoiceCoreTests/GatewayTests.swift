@@ -10,20 +10,30 @@ import Testing
     }
 }
 
-@Test func usageKeepsReasoningSeparateFromVisibleOutput() throws {
+@Test func usageKeepsReasoningSeparateFromVisibleOutput() async throws {
     let reply = """
     {"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"明日。"}]}],
+     "model":"demo","reasoning":{"effort":"medium"},
      "usage":{"input_tokens":10,"output_tokens":3,"total_tokens":20,
               "input_tokens_details":{"cached_tokens":2,"cache_write_tokens":1},
               "output_tokens_details":{"reasoning_tokens":7}}}
     """
-    let result = try Gateway.parse(Data(reply.utf8))
-    #expect(result.inputTokens == 10)
-    #expect(result.tokens == 3)
-    #expect(result.totalTokens == 20)
-    #expect(result.reasoningTokens == 7)
-    #expect(result.cachedTokens == 2)
-    #expect(result.cacheWriteTokens == 1)
+    let stream = AsyncThrowingStream<String, any Error> { continuation in
+        continuation.yield(#"data: {"type":"response.completed","response":\#(reply.replacing("\n", with: ""))}"#)
+        continuation.finish()
+    }
+    let streamed = try await ChatGPTSession.parseStream(stream)
+    for result in [try Gateway.parse(Data(reply.utf8)), streamed] {
+        #expect(result.text == "明日。")
+        #expect(result.model == "demo")
+        #expect(result.effort == "medium")
+        #expect(result.inputTokens == 10)
+        #expect(result.tokens == 3)
+        #expect(result.totalTokens == 20)
+        #expect(result.reasoningTokens == 7)
+        #expect(result.cachedTokens == 2)
+        #expect(result.cacheWriteTokens == 1)
+    }
 }
 
 @Test func explicitEffortAndLiteralTranscript() throws {

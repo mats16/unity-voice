@@ -17,6 +17,32 @@ import Testing
     }
 }
 
+@MainActor @Test func recordingRequiresTheSelectedProviderToBeReady() throws {
+    _ = NSApplication.shared
+    let app = univo.App()
+    let saved = UserDefaults.standard.data(forKey: "workspace")
+    defer { UserDefaults.standard.set(saved, forKey: "workspace") }
+    let workspace = Workspace(name: "demo", host: "https://demo.cloud.databricks.com?w=1")
+    let changed = Workspace(name: workspace.name, host: "https://demo.cloud.databricks.com?w=2")
+    app.tour = .translation
+    app.provider = .databricks
+    app.chatGPT = try sampleSession()
+    app.selected = workspace
+    app.profiles = [workspace]
+    #expect(!app.configured && app.makeRun(.translate) == nil)
+    app.cliState = .ready
+    app.addingWorkspace = true
+    #expect(!app.configured && app.makeRun(.translate) == nil)
+    app.addingWorkspace = false
+    #expect(app.configured && app.makeRun(.translate)?.gateway.expectedHost == workspace.host)
+    for profiles in [[changed], [workspace, changed], [workspace, workspace], []] {
+        app.profiles = profiles
+        #expect(!app.configured && app.makeRun(.translate) == nil)
+    }
+    app.provider = .chatGPT
+    #expect(app.configured && app.makeRun(.translate) != nil)
+}
+
 @MainActor @Test func practiceIsIsolated() throws {
     let workspace = try Workspace.newProfile(url: "https://demo.cloud.databricks.com")
     _ = NSApplication.shared
