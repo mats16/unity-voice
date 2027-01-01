@@ -90,16 +90,17 @@ struct ContinueButton: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.font(.system(size: 14, weight: .semibold))
-            .foregroundStyle(Color(nsColor: .textBackgroundColor))
+            .foregroundStyle(enabled ? Color(nsColor: .textBackgroundColor) : Color.secondary)
             .padding(.horizontal, 23).frame(height: 42)
-            .background(Color.primary, in: Capsule())
-            .opacity(!enabled ? 0.3 : configuration.isPressed ? 0.72 : 1)
+            .background(Color.primary.opacity(enabled ? 1 : 0.08), in: Capsule())
+            .opacity(configuration.isPressed ? 0.72 : 1)
     }
 }
 
 struct TourView: View {
     @Bindable var app: App
     let step: TourStep
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -147,25 +148,36 @@ struct TourView: View {
         }.background(Color(nsColor: .textBackgroundColor))
     }
 
+    private var showsContinue: Bool {
+        switch app.provider {
+        case .chatGPT: app.configured
+        case .databricks:
+            app.showingDatabricks && app.databricksRoute == .workspaces && app.cliState == .ready && !app.profiles.isEmpty
+        }
+    }
+
     private var welcome: some View {
         VStack(spacing: 14) {
-            Image(systemName: "waveform").font(.system(size: 40, weight: .bold)).accessibilityHidden(true)
-            VStack(spacing: 7) {
-                Text(step.title).font(.system(size: 25, weight: .bold))
-                Text("話した内容を整えて、カーソルの位置に入力します。").foregroundStyle(.secondary)
+            if !app.showingDatabricks {
+                Image(systemName: "waveform").font(.system(size: 40, weight: .bold)).accessibilityHidden(true)
+                VStack(spacing: 7) {
+                    Text(step.title).font(.system(size: 25, weight: .bold))
+                    Text("話した内容を整えて、カーソルの位置に入力します。").foregroundStyle(.secondary)
+                }
             }
             LoginView(app: app)
                 .padding(.top, 6)
             if !app.message.isEmpty { notice }
-            if app.configured {
+            if showsContinue {
                 Button { app.tour = .access } label: {
                     Text(app.provider.labels.continueTitle).frame(maxWidth: .infinity)
-                }.buttonStyle(ContinueButton()).disabled(app.loginBusy)
+                }.buttonStyle(ContinueButton()).disabled(app.loginBusy || !app.configured)
             }
             Text(app.privacyNote)
                 .font(.callout).foregroundStyle(.secondary).lineSpacing(2).multilineTextAlignment(.center)
         }
         .padding(30).frame(width: 480)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.22), value: app.databricksRoute)
         .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 18))
         .shadow(color: .black.opacity(0.04), radius: 24, y: 8)
         .frame(maxWidth: .infinity, maxHeight: .infinity).padding(.top, 50)
