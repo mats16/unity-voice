@@ -110,7 +110,8 @@ struct SettingsView: View {
                 ShortcutPicker(app: app, mode: .translate)
             }
         }
-        section("言語", "globe") {
+        section("音声と言語", "mic") {
+            MicrophonePicker(selection: $app.microphoneID).disabled(app.busy)
             SettingRow("話す言語", "この Mac で文字起こしに使う言語です。") {
                 LanguagePicker(selection: $app.language, languages: app.languages, title: "話す言語")
             }
@@ -271,6 +272,36 @@ private struct ChoiceMenu<Options: View>: View {
         }
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
         .accessibilityLabel(title).accessibilityValue(value).help(value)
+    }
+}
+
+private struct MicrophonePicker: View {
+    @Binding var selection: String
+    private let inputs = State(initialValue: (devices: [Microphone](), defaultName: String?.none))
+
+    var body: some View {
+        let (devices, defaultName) = inputs.wrappedValue
+        let selected = devices.first { $0.id == selection }
+        let system = "システムのデフォルト"
+        let missing = !selection.isEmpty && selected == nil
+        let note = if selection.isEmpty {
+            defaultName ?? "入力機器がありません。"
+        } else if missing {
+            "再接続するか、別のマイクを選んでください。"
+        } else {
+            "univo だけでこのマイクを使います。"
+        }
+        SettingRow("使用するマイク", note) {
+            ChoiceMenu(title: "使用するマイク", value: selection.isEmpty ? system : selected?.name ?? "未接続",
+                       selection: $selection) {
+                Text(defaultName.map { "\(system)（\($0)）" } ?? system).tag("")
+                if missing { Text("未接続").tag(selection).disabled(true) }
+                ForEach(devices) { device in Text(device.name).tag(device.id) }
+            }
+        }
+        .task {
+            await Microphone.observe { inputs.wrappedValue = ($0, $1) }
+        }
     }
 }
 

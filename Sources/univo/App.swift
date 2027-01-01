@@ -135,6 +135,10 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
     var raw = ""
     var trusted = AXIsProcessTrusted()
     var microphone = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
+    var microphoneID = UserDefaults.standard.string(forKey: "microphoneID") ?? "" {
+        didSet { UserDefaults.standard.set(microphoneID, forKey: "microphoneID") }
+    }
+    private var inputDevice: String? { microphoneID.isEmpty ? nil : microphoneID }
     var resultTitle = "音声入力"
     private var work: Task<Void, Never>?
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -201,6 +205,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
         updates.startUpdater()
         configureShortcuts()
         Task {
+            if microphone && !busy { Clip.warmUp(microphoneID: inputDevice) }
             let firstLaunch = !UserDefaults.standard.bool(forKey: "tourCompleted")
             if firstLaunch { tour = .welcome }
             switch provider {
@@ -487,7 +492,19 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
     func allowMic() async {
         if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined {
             microphone = await AVCaptureDevice.requestAccess(for: .audio)
+            if microphone && !busy { Clip.warmUp(microphoneID: inputDevice) }
         } else { openPrivacy("Microphone") }
+    }
+
+    static func microphoneAllowed(
+        _ status: AVAuthorizationStatus = AVCaptureDevice.authorizationStatus(for: .audio),
+        request: () async -> Bool = { await AVCaptureDevice.requestAccess(for: .audio) }
+    ) async -> Bool {
+        switch status {
+        case .authorized: true
+        case .notDetermined: await request()
+        default: false
+        }
     }
 
     func allowAccessibility() {
@@ -630,7 +647,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
     @objc func cancel() {
         guard phase.canCancel else { return }
         switch phase {
-        case let .recording(_, clip, _), let .recognizing(_, clip): clip.discard()
+        case let .preparing(_, clip?), let .recording(_, clip, _), let .recognizing(_, clip): clip.discard()
         default: break
         }
         work?.cancel()
@@ -669,6 +686,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
     }
 
     func toggleRecording(_ mode: Mode) {
+        if case .preparing = phase { cancel(); return }
         if recording { stopRecording(); return }
         guard canStartRecording(mode) else { return }
         if provider == .databricks && DatabricksCLI.executable == nil { cliState = .missing }
@@ -688,19 +706,34 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
             return
         }
         message = ""
+        let input = inputDevice
         phase = .preparing(run)
         work = Task {
             guard !Task.isCancelled else { return }
-            let allowed = await AVCaptureDevice.requestAccess(for: .audio)
+            let allowed = await Self.microphoneAllowed()
             guard !Task.isCancelled else { return }
             microphone = allowed
             do {
                 guard allowed else { throw VoiceError("システム設定でマイクを許可してください。") }
-                phase = .recording(run, try Clip(), Date())
+                let clip = try Clip(microphoneID: input)
+                if !clip.isRunning {
+                    phase = .preparing(run, clip)
+                    try await Self.waitForMicrophone { clip.isRunning }
+                }
+                phase = .recording(run, clip, Date())
                 try await Task.sleep(for: .seconds(180))
                 stopRecording()
             } catch { if !Task.isCancelled { fail(error) } }
         }
+    }
+
+    static func waitForMicrophone(timeout: Duration = .seconds(5), running: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + timeout
+        while !running() {
+            guard ContinuousClock.now < deadline else { throw SpeechError.notRecording }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try Task.checkCancellation()
     }
 
     func stopRecording() {
@@ -771,6 +804,9 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
         } else if let speech = error as? SpeechError {
             switch speech {
             case .noSpeech: message = "発話を検出できませんでした。もう一度録音してください。"
+            case .microphoneUnavailable:
+                selectPane(.general)
+                message = "選択したマイクが使えません。再接続するか、設定で別のマイクを選んでください。"
             case .notRecording: message = "録音できませんでした。マイクの接続を確認してください。"
             case .interrupted: message = "録音が中断されました。マイクを確認して再録音してください。"
             default: message = "このMacで選択した言語の音声認識を利用できません。"

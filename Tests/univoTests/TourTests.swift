@@ -430,6 +430,25 @@ struct AppPreferenceTests {
         #expect(app.chatGPT != nil && app.databricksUserName == nil)
     }
 
+    @Test func secondShortcutCancelsMicrophonePreparation() throws {
+        _ = NSApplication.shared
+        let app = univo.App()
+        let defaults = UserDefaults.standard
+        let saved = ["provider", "chatGPTModel"].map { ($0, defaults.object(forKey: $0)) }
+        defer { for (key, value) in saved { defaults.set(value, forKey: key) } }
+        app.provider = .chatGPT
+        app.chatGPT = try sampleSession()
+        app.chatGPTModel = "test"
+        defer { app.cancel() }
+        for mode in Mode.allCases {
+            app.hotKeyPressed(mode)
+            try #require(app.busy && !app.recording)
+            app.hotKeyPressed(mode)
+            #expect(!app.busy)
+            #expect(app.message == "キャンセルしました。")
+        }
+    }
+
     private func sampleSession() throws -> ChatGPTSession {
         let data = Data(#"{"access_token":"test","token_type":"Bearer","scope":"chatgpt.tokens.use.direct","expires_in":3600}"#.utf8)
         let grant = try JSONDecoder().decode(ChatGPTSession.Grant.self, from: data)
@@ -446,7 +465,7 @@ struct AppPreferenceTests {
         _ = NSApplication.shared
         let app = univo.App()
         let defaults = UserDefaults.standard
-        let saved = ["model", "effort", "chatGPTModel", "language", "workspace"].map { ($0, defaults.object(forKey: $0)) }
+        let saved = ["model", "effort", "chatGPTModel", "language", "workspace", "microphoneID"].map { ($0, defaults.object(forKey: $0)) }
         defer {
             for (key, value) in saved { defaults.set(value, forKey: key) }
         }
@@ -554,7 +573,11 @@ struct AppPreferenceTests {
         app.databricksUserName = "user@example.com"
         try await snapshot("workspace-connected")
         app.tour = nil
+        app.microphoneID = ""
         try await snapshot("settings")
+        app.microphoneID = "disconnected-test-input"
+        try await snapshot("settings-microphone-missing")
+        app.microphoneID = ""
         app.shortcutStyle = .capsLock
         try await snapshot("settings-caps-lock")
         app.shortcutStyle = .fn

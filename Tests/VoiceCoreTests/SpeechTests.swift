@@ -1,7 +1,38 @@
 import Foundation
 import Testing
-import VoiceCore
+@testable import VoiceCore
 import AVFoundation
+
+@Test func microphoneLabelsFollowDevicesAcrossDisconnects() {
+    let a = Microphone(id: "a-common-suffix", name: "USB")
+    let b = Microphone(id: "b-common-suffix", name: "USB")
+    let c = Microphone(id: "c-common-suffix", name: "USB")
+    let all = Microphone.choices([a, b, c], defaultID: b.id)
+    let remaining = Microphone.choices([c, b], defaultID: b.id)
+    #expect(Set(all.devices.map(\.name)).count == 3)
+    #expect(remaining.devices.map(\.id) == [c.id, b.id])
+    #expect(remaining.devices.map(\.name) == [all.devices[2].name, all.devices[1].name])
+    #expect(remaining.defaultName == all.devices[1].name)
+    #expect(Microphone.choices([b, a, c], defaultID: c.id).defaultName == all.devices[2].name)
+    #expect(Microphone.choices([b], defaultID: b.id).defaultName == "USB")
+    #expect(Microphone.choices([b], defaultID: a.id).defaultName == nil)
+}
+
+@Test func microphoneLabelsAvoidExistingDeviceNames() {
+    let a = Microphone(id: "a", name: "USB")
+    let b = Microphone(id: "b", name: "USB")
+    let label = Microphone.choices([a, b], defaultID: a.id).devices[0].name
+    let other = Microphone(id: "other", name: label)
+    let choices = Microphone.choices([a, b, other], defaultID: other.id)
+    #expect(Set(choices.devices.map(\.name)).count == 3)
+    #expect(choices.defaultName == label)
+}
+
+@MainActor @Test func missingMicrophoneDoesNotRecordFromDefaultDevice() {
+    #expect(throws: SpeechError.microphoneUnavailable) {
+        _ = try Clip(microphoneID: UUID().uuidString)
+    }
+}
 
 @Test(.enabled(if: ProcessInfo.processInfo.environment["VOICE_TEST_AUDIO"] != nil))
 func japaneseAudio() async throws {

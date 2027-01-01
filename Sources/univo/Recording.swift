@@ -17,7 +17,8 @@ struct RecordingRun {
 }
 
 enum RecordingPhase {
-    case idle, preparing(RecordingRun), recording(RecordingRun, Clip, Date), recognizing(RecordingRun, Clip), formatting(RecordingRun), inserting(RecordingRun)
+    case idle, preparing(RecordingRun, Clip? = nil), recording(RecordingRun, Clip, Date)
+    case recognizing(RecordingRun, Clip), formatting(RecordingRun), inserting(RecordingRun)
 
     var canCancel: Bool {
         switch self {
@@ -31,7 +32,7 @@ enum RecordingPhase {
     var run: RecordingRun? {
         switch self {
         case .idle: nil
-        case .preparing(let run), .recording(let run, _, _), .recognizing(let run, _), .formatting(let run), .inserting(let run):
+        case .preparing(let run, _), .recording(let run, _, _), .recognizing(let run, _), .formatting(let run), .inserting(let run):
             run
         }
     }

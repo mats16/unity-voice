@@ -1,9 +1,49 @@
+import AVFoundation
 import SwiftUI
 import Testing
 @testable import VoiceCore
 @testable import univo
 
 extension AppPreferenceTests {
+    @Test func microphoneWaitsForDeviceStartAndHonorsCancellation() async throws {
+        var checks = 0
+        try await univo.App.waitForMicrophone { checks += 1; return checks == 2 }
+        #expect(checks == 2)
+        await #expect(throws: SpeechError.notRecording) {
+            try await univo.App.waitForMicrophone(timeout: .zero) { false }
+        }
+        let start = Task { try await univo.App.waitForMicrophone { true } }
+        start.cancel()
+        await #expect(throws: CancellationError.self) { try await start.value }
+    }
+
+    @Test func microphoneChoicePersistsUntilReset() {
+        _ = NSApplication.shared
+        let defaults = UserDefaults.standard
+        let saved = defaults.object(forKey: "microphoneID")
+        defer { defaults.set(saved, forKey: "microphoneID") }
+        defaults.removeObject(forKey: "microphoneID")
+        let app = univo.App()
+        #expect(app.microphoneID.isEmpty)
+        app.microphoneID = "test-device"
+        #expect(univo.App().microphoneID == "test-device")
+        app.microphoneID = ""
+        #expect(univo.App().microphoneID.isEmpty)
+    }
+
+    @Test func microphonePromptsOnlyWhenUndetermined() async {
+        var prompts = 0
+        let cases: [(AVAuthorizationStatus, Bool, Bool)] = [
+            (.authorized, false, true), (.denied, true, false), (.restricted, true, false),
+            (.notDetermined, true, true), (.notDetermined, false, false),
+        ]
+        for (status, answer, allowed) in cases {
+            let result = await univo.App.microphoneAllowed(status) { prompts += 1; return answer }
+            #expect(result == allowed, "\(status.rawValue)")
+        }
+        #expect(prompts == 2)
+    }
+
     @Test func translationUsesTheLanguageAtStart() throws {
         _ = NSApplication.shared
         let app = univo.App()
