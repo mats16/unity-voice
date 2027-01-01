@@ -84,7 +84,7 @@ struct AppPreferenceTests {
         app.provider = .databricks
         app.chatGPT = try sampleSession()
         app.selectedWorkspace = workspace
-        app.profiles = [workspace]
+        app.connections = [(workspace, true)]
         #expect(!app.configured && app.makeRecordingRun(.translate) == nil)
         app.cliState = .ready
         app.databricksRoute = .newWorkspace
@@ -92,11 +92,15 @@ struct AppPreferenceTests {
         app.databricksRoute = .workspaces
         #expect(app.configured && (app.makeRecordingRun(.translate)?.provider as? DatabricksProvider)?.expectedHost == workspace.host)
         for profiles in [[changed], [workspace, changed], [workspace, workspace], []] {
-            app.profiles = profiles
+            app.connections = profiles.map { ($0, true) }
             #expect(!app.configured && app.makeRecordingRun(.translate) == nil)
         }
         app.provider = .chatGPT
         #expect(app.configured && app.makeRecordingRun(.translate) != nil)
+        app.showWorkspaceURL()
+        #expect(!app.configured && app.makeRecordingRun(.dictate) == nil)
+        app.cancelSignIn()
+        #expect(app.databricksRoute == .providers && app.makeRecordingRun(.dictate)?.provider is ChatGPTProvider)
     }
 
     @Test func practiceIsIsolated() async throws {
@@ -130,7 +134,7 @@ struct AppPreferenceTests {
         app.toggleRecording(.dictate)
         #expect(!app.busy && app.tour == .translation)
         app.cliState = .ready
-        app.profiles = [workspace]
+        app.connections = [(workspace, true)]
         app.selectedWorkspace = workspace
         editor.insertText("前🍎後", replacementRange: editor.selectedRange())
         editor.setSelectedRange(NSRange(location: 1, length: 2))
@@ -233,37 +237,79 @@ struct AppPreferenceTests {
         #expect(app.pausedPractice == nil && app.practiceText.isEmpty)
     }
 
-    @Test func workspaceChoiceIsExplicitAndBackKeepsTheSavedEndpoint() throws {
+    @Test func workspaceChoiceIsExplicitAndBackKeepsTheSavedEndpoint() async throws {
         _ = NSApplication.shared
         let app = univo.App()
-        let saved = UserDefaults.standard.data(forKey: "workspace")
-        defer { UserDefaults.standard.set(saved, forKey: "workspace") }
+        let defaults = UserDefaults.standard
+        let saved = ["workspace", "provider"].map { ($0, defaults.object(forKey: $0)) }
+        defer { for (key, value) in saved { defaults.set(value, forKey: key) } }
         let prod = Workspace(name: "prod", host: "https://prod.cloud.databricks.com")
         let dev = Workspace(name: "dev", host: "https://dev.cloud.databricks.com")
         let twin = Workspace(name: "shared", host: "https://a.cloud.databricks.com")
         app.provider = .databricks
         app.cliState = .ready
         app.selectedWorkspace = nil
-        app.profiles = [prod, dev, twin, Workspace(name: twin.name, host: "https://b.cloud.databricks.com")]
+        app.connections = [prod, dev, twin, Workspace(name: twin.name, host: "https://b.cloud.databricks.com")].map { ($0, true) }
         app.databricksRoute = .workspaces
         #expect(app.selectedWorkspace == nil && !app.configured)
-        app.chooseWorkspace(twin)
-        #expect(app.selectedWorkspace == nil)
-        app.chooseWorkspace(dev)
-        let stored = try #require(UserDefaults.standard.data(forKey: "workspace"))
-        #expect(try JSONDecoder().decode(Workspace.self, from: stored) == dev)
-        #expect(univo.App().databricksRoute == .workspaces)
-        app.loginBusy = true
-        app.chooseWorkspace(prod)
+        app.signIn(to: twin, via: .profile) { _, _ in
+            Issue.record("同名プロファイルでログインを試みました")
+            throw CancellationError()
+        }
+        #expect(app.selectedWorkspace == nil && !app.loginBusy)
+        app.provider = .chatGPT
+        app.chatGPT = try sampleSession()
+        app.signIn(to: dev, via: .profile) { _, _ in throw VoiceError("接続できません") }
+        while app.loginBusy { await Task.yield() }
+        #expect(app.provider == .chatGPT && app.selectedWorkspace == nil)
+        #expect(app.databricksRoute == .failed(dev) && !app.message.isEmpty)
+        app.leaveDatabricksRoute()
+        let connections = app.connections
+        app.signIn(to: dev, via: .profile) { _, _ in (dev, connections, "user@example.com") }
+        #expect(app.loginBusy && app.selectedWorkspace == nil && app.databricksAttempt?.workspace == dev)
+        app.signIn(to: prod, via: .profile) { _, _ in
+            Issue.record("ログイン中に別のログインを開始しました")
+            throw CancellationError()
+        }
         app.showWorkspaceURL()
         app.leaveDatabricksRoute()
-        #expect(app.selectedWorkspace == dev && app.databricksRoute == .workspaces)
-        app.loginBusy = false
+        #expect(app.databricksRoute == .workspaces)
+        while app.loginBusy { await Task.yield() }
+        let stored = try #require(defaults.data(forKey: "workspace"))
+        #expect(try JSONDecoder().decode(Workspace.self, from: stored) == dev)
+        #expect(app.provider == .databricks && app.databricksUserName == "user@example.com")
+        #expect(univo.App().databricksRoute == .account)
+        app.databricksRoute = .workspaces
+        app.signIn(to: prod, via: .profile) { _, _ in (prod, connections, "other@example.com") }
+        app.cancelSignIn()
+        while app.loginBusy { await Task.yield() }
+        #expect(app.selectedWorkspace == dev && app.message.isEmpty)
+        app.signIn(to: prod, via: .profile) { _, _ in throw VoiceError("接続できません") }
+        while app.loginBusy { await Task.yield() }
+        #expect(app.selectedWorkspace == dev && defaults.data(forKey: "workspace") == stored)
+        #expect(app.databricksRoute == .failed(prod))
+        app.leaveDatabricksRoute()
         app.showWorkspaceURL()
         #expect(app.databricksRoute == .newWorkspace && app.makeRecordingRun(.dictate) == nil)
+        app.workspaceURL = "invalid"
+        app.signInWithURL()
+        #expect(!app.loginBusy && !app.message.isEmpty && app.selectedWorkspace == dev)
+        app.windowWillClose(Notification(name: NSWindow.willCloseNotification))
+        #expect(app.databricksRoute == .account && app.configured)
+        app.showWorkspaceURL()
+        let candidate = try Workspace.newProfile(url: prod.host)
+        app.signIn(to: candidate, via: .url) { _, _ in (candidate, [(candidate, true)], "other@example.com") }
+        #expect(app.loginBusy)
+        app.cancelSignIn()
+        while app.loginBusy { await Task.yield() }
+        #expect(app.databricksRoute == .account && defaults.data(forKey: "workspace") == stored)
+        #expect((app.makeRecordingRun(.dictate)?.provider as? DatabricksProvider)?.expectedHost == dev.host)
+        app.showWorkspaceURL()
         app.leaveDatabricksRoute()
         #expect(app.databricksRoute == .workspaces && app.configured)
         #expect(app.profiles.first == dev)
+        app.leaveDatabricksRoute()
+        #expect(app.databricksRoute == .account)
         app.leaveDatabricksRoute()
         #expect(app.databricksRoute == .providers && app.selectedWorkspace == dev)
         #expect((app.makeRecordingRun(.dictate)?.provider as? DatabricksProvider)?.expectedHost == dev.host)
@@ -286,7 +332,7 @@ struct AppPreferenceTests {
         defaults.set("databricks", forKey: "provider")
         app.provider = .databricks
         app.cliState = .ready
-        app.profiles = [try Workspace.newProfile(url: "https://example.cloud.databricks.com")]
+        app.connections = [(try Workspace.newProfile(url: "https://example.cloud.databricks.com"), true)]
         app.selectedWorkspace = app.profiles[0]
         app.tour = .translation
         let warning = ChatGPTSession.SignedOut(errorDescription: ChatGPTSession.localLogoutMessage)
@@ -328,9 +374,9 @@ struct AppPreferenceTests {
         app.databricksEffort = DatabricksProvider.recommendedEffort
         app.provider = .databricks
         app.cliState = .ready
-        app.profiles = [Workspace(name: "design-team", host: "https://design.cloud.databricks.com")]
+        app.connections = [(Workspace(name: "design-team", host: "https://design.cloud.databricks.com"), true)]
         app.selectedWorkspace = app.profiles[0]
-        app.databricksRoute = .workspaces
+        app.databricksRoute = .account
         let many = app.profiles + [
             Workspace(name: "analytics", host: "https://analytics.cloud.databricks.com"),
             Workspace(name: "sandbox", host: "https://sandbox.cloud.databricks.com"),
@@ -375,25 +421,37 @@ struct AppPreferenceTests {
         app.databricksRoute = .newWorkspace
         try await snapshot("login")
         app.databricksRoute = .workspaces
-        let profiles = app.profiles
-        app.profiles = many
+        let savedConnections = app.connections
+        app.connections = many.map { ($0, true) }
         app.selectedWorkspace = nil
         try await snapshot("workspace-unselected")
-        app.chooseWorkspace(many[1])
+        app.loginBusy = true
+        app.databricksAttempt = (many[1], .profile)
+        try await snapshot("workspace-checking")
+        app.databricksAttempt = (try Workspace.newProfile(url: many[1].host), .url)
+        try await snapshot("workspace-browser")
+        app.databricksAttempt = nil
+        app.loginBusy = false
+        app.databricksRoute = .failed(many[1])
+        app.message = "ネットワークを確認して、もう一度お試しください。"
+        try await snapshot("workspace-failed")
+        app.leaveDatabricksRoute()
+        app.selectedWorkspace = many[1]
         try await snapshot("workspace-list")
         app.selectedWorkspace = many.last
         app.showWorkspaceURL()
+        app.workspaceURL = "https://analytics.cloud.databricks.com"
         try await snapshot("workspace-add")
         app.leaveDatabricksRoute()
         try await snapshot("workspace-last")
         app.selectedWorkspace = many[0]
-        app.profiles = many
+        app.connections = many.map { ($0, true) }
         app.chatGPTClients = ["test-12345678"]
         app.message = "プロファイルを読み込めませんでした。\n~/.databrickscfg を確認してから再読み込みしてください。"
         try await snapshot("workspace-list-error")
         app.chatGPTClients = []
         app.message = ""
-        app.profiles = []
+        app.connections = []
         try await snapshot("empty-workspace")
         app.loginBusy = true
         try await snapshot("workspace-loading")
@@ -408,11 +466,13 @@ struct AppPreferenceTests {
         app.pane = .general
         app.tour = .welcome
         app.cliState = .ready
-        app.profiles = profiles
+        app.connections = savedConnections
         app.databricksRoute = .providers
         #expect(app.configured)
         try await snapshot("providers-configured")
-        app.databricksRoute = .workspaces
+        app.databricksRoute = .account
+        app.databricksUserName = "user@example.com"
+        try await snapshot("workspace-connected")
         app.tour = nil
         try await snapshot("settings")
         app.shortcutStyle = .capsLock
@@ -431,6 +491,9 @@ struct AppPreferenceTests {
         app.chatGPTClients = ["test-12345678"]
         app.pane = .account
         try await snapshot("databricks-saved-account")
+        app.connections = [(many[0], false)]
+        try await snapshot("databricks-cli-account")
+        app.connections = [(many[0], true)]
         app.message = ChatGPTSession.localLogoutMessage
         try await snapshot("databricks-local-logout")
         app.message = ""
@@ -456,6 +519,7 @@ struct AppPreferenceTests {
         app.shortcutStyle = .capsLock
         try await snapshot("caps-lock")
         app.provider = .chatGPT
+        app.databricksRoute = .providers
         app.cliState = .missing
         app.tour = .welcome
         try await snapshot("chatgpt")
@@ -482,12 +546,13 @@ struct AppPreferenceTests {
         try await snapshot("dark")
         app.provider = .databricks
         app.cliState = .ready
-        app.profiles = many
+        app.connections = many.map { ($0, true) }
         app.databricksRoute = .workspaces
         app.tour = .welcome
         try await snapshot("databricks-dark")
         app.tour = nil
         app.pane = .account
+        app.databricksRoute = .account
         try await snapshot("databricks-account-dark")
     }
 }

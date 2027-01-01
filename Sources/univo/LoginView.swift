@@ -37,7 +37,9 @@ struct LoginView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            if app.waitingForBrowser || (app.provider == .chatGPT && app.loginBusy) {
+            if app.showingDatabricks {
+                databricksPage.transition(.opacity)
+            } else if app.waitingForBrowser || (app.provider == .chatGPT && app.loginBusy) {
                 HStack {
                     ProgressView().controlSize(.small)
                     Text(app.waitingForBrowser ? "ブラウザでログインを完了してください。" : "ChatGPT のログイン状態を確認中…")
@@ -56,13 +58,21 @@ struct LoginView: View {
                 }
                 chatGPTUsageLink
                 switchProviderButtons
-            } else if app.showingDatabricks {
-                databricksPage.transition(.opacity)
             } else {
                 providerButtons.disabled(app.loginBusy).transition(.opacity)
             }
-            if !app.loginBusy && app.cliState != .installing && (app.tour == nil || !app.showingDatabricks) {
-                if app.chatGPTNeedsLogout || (app.provider != .chatGPT && app.chatGPT != nil) {
+            if !app.loginBusy && app.cliState != .installing &&
+                (!app.showingDatabricks || (app.tour == nil && app.databricksRoute == .account)) {
+                if app.provider == .databricks, app.databricksRoute == .account, let session = app.chatGPT {
+                    Divider()
+                    HStack {
+                        Label(session.email ?? "ChatGPT", systemImage: "person.crop.circle")
+                            .lineLimit(1).truncationMode(.middle)
+                        Spacer()
+                        switchProviderButtons
+                        Button("ChatGPT からログアウト") { app.signOut() }
+                    }
+                } else if app.chatGPTNeedsLogout || (app.provider != .chatGPT && app.chatGPT != nil) {
                     Button("ChatGPT からログアウト") { app.signOut() }.buttonStyle(.link)
                 } else if app.chatGPT == nil && !app.chatGPTClients.isEmpty {
                     Menu {
@@ -102,8 +112,7 @@ struct LoginView: View {
     }
 
     private var databricksPage: some View {
-        let back = app.databricksRoute == .newWorkspace ? "ワークスペースの一覧に戻る" : "ログイン方法に戻る"
-        return VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 16) {
             ZStack {
                 HStack(spacing: 9) {
                     if let logo = App.Provider.databricks.logo {
@@ -115,9 +124,9 @@ struct LoginView: View {
                     Button { app.leaveDatabricksRoute() } label: {
                         Image(systemName: "chevron.left").frame(width: 32, height: 32)
                             .background(.primary.opacity(0.055), in: Circle())
-                    }.help(back).accessibilityLabel(back)
+                    }.help("戻る").accessibilityLabel("戻る")
                     Spacer()
-                    if app.cliState == .ready && app.databricksRoute == .workspaces {
+                    if app.cliState == .ready && (app.databricksRoute == .workspaces || app.databricksRoute == .account) {
                         Button { Task { await app.refreshWorkspaces() } } label: {
                             Image(systemName: "arrow.clockwise").frame(width: 32, height: 32)
                                 .background(.primary.opacity(0.055), in: Circle())
@@ -125,7 +134,17 @@ struct LoginView: View {
                     }
                 }.buttonStyle(.plain).disabled(app.loginBusy || app.cliState == .installing)
             }
-            databricksControls.disabled(app.loginBusy)
+            if let attempt = app.databricksAttempt {
+                workspaceCard(attempt.workspace) {
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small)
+                        Text(attempt.method == .profile ? "ログインを確認中…" : "ブラウザでログインを完了してください")
+                    }
+                }
+                Button("キャンセル") { app.cancelSignIn() }.frame(maxWidth: .infinity)
+            } else {
+                databricksControls.disabled(app.loginBusy)
+            }
         }
     }
 
@@ -145,8 +164,69 @@ struct LoginView: View {
         case .installing:
             loading("Databricks CLI をインストール中…")
         case .ready:
-            if app.databricksRoute == .newWorkspace { urlEntry } else { workspaceList }
+            readyContent
         }
+    }
+
+    @ViewBuilder private var readyContent: some View {
+        if app.loginBusy {
+            loading("プロファイルを読み込み中…")
+        } else if app.databricksRoute == .newWorkspace {
+            urlEntry
+        } else if case .failed(let workspace) = app.databricksRoute {
+            workspaceCard(workspace) {
+                Label {
+                    Text("ログインを確認できませんでした")
+                } icon: {
+                    Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.orange)
+                }
+            }
+            HStack {
+                Button("もう一度試す") { app.signIn(to: workspace, via: .profile) }
+                if app.canOpenBrowser(for: workspace) {
+                    Button("ブラウザで再ログイン", systemImage: "safari") { app.signIn(to: workspace, via: .browser) }
+                }
+            }.controlSize(.large)
+        } else if app.databricksRoute == .account, let workspace = app.selectedWorkspace {
+            workspaceCard(workspace) {
+                if let user = app.databricksUserName {
+                    Label {
+                        Text(user)
+                    } icon: {
+                        Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                    }.accessibilityLabel("ログイン済み、\(user)")
+                } else {
+                    Label("使用中のプロファイル", systemImage: "person.crop.circle")
+                }
+            }
+            HStack {
+                Button("プロファイルを変更", systemImage: "arrow.left.arrow.right") {
+                    app.databricksRoute = .workspaces
+                    app.message = ""
+                }
+                if app.databricksUserName == nil {
+                    Button("ログインを確認", systemImage: "person.crop.circle.badge.checkmark") {
+                        app.signIn(to: workspace, via: .profile)
+                    }
+                } else if app.canOpenBrowser(for: workspace) {
+                    Button("再ログイン", systemImage: "safari") { app.signIn(to: workspace, via: .browser) }
+                }
+            }.controlSize(.large)
+        } else {
+            workspaceList
+        }
+    }
+
+    private func workspaceCard(_ workspace: Workspace, @ViewBuilder status: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            status().font(.callout.weight(.medium)).lineLimit(2).truncationMode(.middle)
+            Text(workspace.name).font(.title3.bold()).lineLimit(2).truncationMode(.middle)
+            Text(workspace.host).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .background(.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 14))
+        .accessibilityElement(children: .combine)
     }
 
     @ViewBuilder private var urlEntry: some View {
@@ -158,29 +238,19 @@ struct LoginView: View {
             .autocorrectionDisabled()
             .focused($urlFocused)
             .onAppear { urlFocused = true }
-            .onSubmit { if !empty { Task { await app.logInToDatabricks() } } }
-        Text("ブラウザで認証すると、新しいプロファイルが保存されます。").font(.callout).foregroundStyle(.secondary)
-        Button { Task { await app.logInToDatabricks() } } label: {
-            Text(app.loginBusy ? "認証中…" : "Databricks にログイン").frame(maxWidth: .infinity)
+            .onSubmit { if !empty { app.signInWithURL() } }
+        Text("プロファイル名は「\(Workspace.newProfileName)」です。認証はブラウザで行います。").font(.callout).foregroundStyle(.secondary)
+        Button { app.signInWithURL() } label: {
+            Label("ブラウザでログイン", systemImage: "safari").frame(maxWidth: .infinity)
         }
         .buttonStyle(ContinueButton())
         .disabled(empty)
     }
 
     @ViewBuilder private var workspaceList: some View {
-        if app.loginBusy && app.profiles.isEmpty {
-            loading("プロファイルを読み込み中…")
-        } else if app.profiles.isEmpty {
-            VStack(spacing: 8) {
-                Image(systemName: "tray").font(.title2).foregroundStyle(.secondary).accessibilityHidden(true)
-                Text("表示できるプロファイルがありません").font(.callout.weight(.medium))
-                Button("ワークスペース URL でログイン") { app.showWorkspaceURL() }.buttonStyle(ContinueButton())
-            }
-            .frame(maxWidth: .infinity).padding(.vertical, 16)
-            .background(.primary.opacity(0.03), in: RoundedRectangle(cornerRadius: 12))
-        } else {
+        if !app.profiles.isEmpty {
             HStack {
-                Text("使用するプロファイルを選択").font(.headline)
+                Text("プロファイルを選んでログイン").font(.headline)
                 Spacer()
                 Text("\(app.profiles.count) 件").foregroundStyle(.secondary).font(.callout)
             }
@@ -192,23 +262,26 @@ struct LoginView: View {
             .background(.primary.opacity(0.025), in: RoundedRectangle(cornerRadius: 14))
             .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(.primary.opacity(0.10)))
             .clipShape(RoundedRectangle(cornerRadius: 14))
-            HStack {
-                Button("ワークスペース URL でログイン", systemImage: "plus") { app.showWorkspaceURL() }
-                Spacer()
-                if app.loginBusy {
-                    ProgressView().controlSize(.small)
-                } else if app.selectedWorkspace != nil {
-                    Button("再ログイン", systemImage: "arrow.clockwise.circle") { Task { await app.logInToDatabricks() } }
-                }
-            }.buttonStyle(.plain).font(.callout.weight(.medium))
+        } else {
+            Text("この Mac に利用できるプロファイルがありません。")
+                .foregroundStyle(.secondary).frame(maxWidth: .infinity)
         }
+        Button { app.showWorkspaceURL() } label: {
+            Label("ワークスペース URL でログイン", systemImage: "link")
+                .frame(maxWidth: .infinity, minHeight: 40)
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain).font(.callout.weight(.semibold))
+        .background(.primary.opacity(0.055), in: Capsule())
     }
 
     private var workspaceRows: some View {
-        VStack(spacing: 2) {
-            ForEach(Array(app.profiles.enumerated()), id: \.offset) { _, profile in
-                WorkspaceRow(profile: profile, selected: profile == app.selectedWorkspace,
-                             ambiguous: !profile.matches(app.profiles)) { app.chooseWorkspace(profile) }
+        let profiles = app.profiles
+        let active = app.provider == .databricks ? app.selectedWorkspace : nil
+        return VStack(spacing: 2) {
+            ForEach(Array(profiles.enumerated()), id: \.offset) { _, profile in
+                WorkspaceRow(profile: profile, selected: profile == active,
+                             ambiguous: !profile.matches(profiles)) { app.signIn(to: profile, via: .profile) }
             }
         }.padding(4)
     }
@@ -242,9 +315,11 @@ private struct WorkspaceRow: View {
                     }
                 }
                 Spacer(minLength: 0)
-                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                    .foregroundStyle(selected ? Color.primary : Color.secondary.opacity(0.5))
-                    .accessibilityHidden(true)
+                if selected { Text("使用中").font(.caption).foregroundStyle(.secondary).fixedSize() }
+                if !ambiguous {
+                    Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                }
             }
             .padding(.horizontal, 12).padding(.vertical, 10)
             .frame(maxWidth: .infinity, alignment: .leading)

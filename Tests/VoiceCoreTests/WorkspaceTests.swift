@@ -84,7 +84,7 @@ func repeatedProfileLookup() async throws {
     let url = " https://Demo.cloud.databricks.com/editor/abc?o=123&other=ignored#page "
     let profile = try Workspace.newProfile(url: url)
     #expect(profile.host == "https://demo.cloud.databricks.com?w=123")
-    #expect(profile.name != (try Workspace.newProfile(url: url)).name)
+    #expect(profile.name == "univo")
     #expect(profile.loginArguments.starts(with: ["auth", "login", "--host", profile.host,
                                                  "--profile", profile.name, "--client-id", "databricks-cli"]))
     for host in ["adb-123.4.azuredatabricks.net", "demo.gcp.databricks.com"] {
@@ -111,5 +111,67 @@ func repeatedProfileLookup() async throws {
     #expect(!restored.matches([]))
     #expect(throws: DecodingError.self) {
         try JSONDecoder().decode(Workspace.self, from: JSONEncoder().encode(original.name))
+    }
+}
+
+@Test func urlSignInReusesOnlyTheSameOAuthDestination() throws {
+    let bare = try Workspace.newProfile(url: "https://demo.cloud.databricks.com/editor")
+    let pinned = try Workspace.newProfile(url: "https://demo.cloud.databricks.com/?o=42")
+    let saved = Workspace(name: "univo", host: "https://demo.cloud.databricks.com?w=42")
+    let section = "[univo]\nhost = https://demo.cloud.databricks.com?w=42\n"
+    func target(_ requested: Workspace, _ connections: [Workspace.Connection], _ config: String) throws -> Workspace {
+        try Workspace.signInTarget(.url, for: requested, connections: connections, config: config).workspace
+    }
+    #expect(try target(bare, [(Workspace(name: "other", host: saved.host), true)], "[other]\n") == bare)
+    #expect(try target(bare, [(saved, true)], section) == saved)
+    #expect(try target(pinned, [(saved, true)], section) == saved)
+    let refused: [(Workspace, [Workspace.Connection], String)] = [
+        (bare, [(saved, false)], section),
+        (try Workspace.newProfile(url: "https://demo.cloud.databricks.com/?o=43"), [(saved, true)], section),
+        (try Workspace.newProfile(url: "https://other.cloud.databricks.com"), [(saved, true)], section),
+        (pinned, [(Workspace(name: "univo", host: "https://demo.cloud.databricks.com"), true)], "[univo]\n"),
+        (bare, [], "[ univo ]\nhost = https://accounts.cloud.databricks.com\n"),
+        (bare, [], "[Univo]\n"),
+        (bare, [(Workspace(name: "UNIVO", host: saved.host), true)], "[UNIVO]\n"),
+        (bare, [(saved, true)], section + section),
+    ]
+    for (requested, connections, config) in refused {
+        #expect(throws: VoiceError.self) { try target(requested, connections, config) }
+    }
+    let renamed = Workspace(name: "demo", host: bare.host)
+    #expect(throws: VoiceError.self) { try target(renamed, [], "") }
+}
+
+@Test func existingProfileSignInRequiresTheExactProfile() throws {
+    let oauth = Workspace(name: "demo", host: "https://demo.cloud.databricks.com?w=42")
+    let pat = Workspace(name: "pat", host: "https://dbc.example.com")
+    let connections = [(workspace: oauth, oauth: true), (workspace: pat, oauth: false)]
+    let config = "[demo]\n[pat]\n"
+    func target(_ method: Workspace.SignInMethod, _ requested: Workspace, _ config: String = config,
+                _ listed: [Workspace.Connection] = connections) throws -> Workspace.Connection {
+        try Workspace.signInTarget(method, for: requested, connections: listed, config: config)
+    }
+    for method in [Workspace.SignInMethod.profile, .browser] {
+        let chosen = try target(method, oauth)
+        #expect(chosen.workspace == oauth && chosen.oauth)
+        let upper = Workspace(name: "DEMO", host: "https://other.cloud.databricks.com")
+        for profile in [oauth, upper] {
+            #expect(try target(method, profile, config + "[DEMO]\n[ demo ]\n", connections + [(upper, true)]).workspace == profile)
+        }
+        #expect(throws: VoiceError.self) { try target(method, Workspace(name: "demo", host: "https://demo.cloud.databricks.com")) }
+        #expect(throws: VoiceError.self) { try target(method, oauth, config + "[demo]\n") }
+        #expect(throws: VoiceError.self) { try target(method, Workspace(name: "missing", host: oauth.host)) }
+    }
+    let chosen = try target(.profile, pat)
+    #expect(chosen.workspace == pat && !chosen.oauth)
+    #expect(throws: VoiceError.self) { try target(.browser, pat) }
+    let foreign = Workspace(name: "foreign", host: "https://dbc.example.com")
+    #expect(throws: VoiceError.self) { try target(.profile, foreign, "[foreign]\n", [(foreign, true)]) }
+}
+
+@Test func signInReadsOnlyAVerifiedUserName() throws {
+    #expect(try Workspace.userName(Data(#"{"id":"7","userName":" user@example.com\n"}"#.utf8)) == "user@example.com")
+    for json in [#"{"userName":"user@example.com"}"#, #"{"id":"7","userName":""}"#, #"{"id":"7","userName":"a\u0007b"}"#, "[]"] {
+        #expect(throws: VoiceError.self) { try Workspace.userName(Data(json.utf8)) }
     }
 }

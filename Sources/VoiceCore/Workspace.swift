@@ -40,13 +40,29 @@ public struct Workspace: Codable, Hashable, Sendable {
         DatabricksTokenCache.shared.clear()
     }
 
-    static func connections() async throws -> [(workspace: Workspace, oauth: Bool)] {
+    package typealias Connection = (workspace: Workspace, oauth: Bool)
+    package typealias SignInResult = (workspace: Workspace, connections: [Connection], userName: String)
+
+    package static func connections() async throws -> [Connection] {
+        try await configuration().connections
+    }
+
+    private static func configuration() async throws -> (connections: [Connection], config: String) {
         let env = ProcessInfo.processInfo.environment
         let config = env["DATABRICKS_CONFIG_FILE"] ?? (env["HOME"] ?? NSHomeDirectory()) + "/.databrickscfg"
         let path = (config as NSString).expandingTildeInPath
-        guard await DatabricksTokenCache.shared.checkConfig(path) else { return [] }
+        guard await DatabricksTokenCache.shared.checkConfig(path) else { return ([], "") }
         let data = try await DatabricksCLI.run(["auth", "profiles", "--skip-validate"])
-        return try connections(from: data, config: String(contentsOfFile: path, encoding: .utf8))
+        let text = try String(contentsOfFile: path, encoding: .utf8)
+        return (try connections(from: data, config: text), text)
+    }
+
+    private static func sectionCount(in config: String, matching matches: (String) -> Bool) -> Int {
+        config.split(whereSeparator: \.isNewline).count { line in
+            let text = line.trimmingCharacters(in: .whitespaces)
+            guard text.hasPrefix("["), let end = text.firstIndex(of: "]") else { return false }
+            return matches(String(text[..<end].dropFirst()))
+        }
     }
 
     private static func configuredHosts(_ config: String) -> [String: String] {
@@ -83,7 +99,7 @@ public struct Workspace: Codable, Hashable, Sendable {
         return ids.first
     }
 
-    static func connections(from data: Data, config: String) throws -> [(workspace: Workspace, oauth: Bool)] {
+    static func connections(from data: Data, config: String) throws -> [Connection] {
         struct Profile: Decodable {
             let name: String
             let host, workspace_id, auth_type: String?
@@ -147,21 +163,85 @@ public struct Workspace: Codable, Hashable, Sendable {
         return address
     }
 
+    public static let newProfileName = "univo"
+
     public static func newProfile(url: String) throws -> Workspace {
         let (host, id) = try destination(url, pasted: true)
-        let address = "https://" + host + (id.map { "?w=" + $0 } ?? "")
-        let name = "univo-\(host.prefix(while: { $0 != "." }))-\(UUID().uuidString.prefix(8))"
-        return Workspace(name: name, host: address)
+        return Workspace(name: newProfileName, host: "https://" + host + (id.map { "?w=" + $0 } ?? ""))
     }
 
     var loginArguments: [String] {
         ["auth", "login", "--host", host, "--profile", name, "--client-id", "databricks-cli", "--timeout", "3m"]
     }
 
-    public func login() async throws {
-        _ = try Self.destination(host)
-        await Self.clearTokens()
-        _ = try await DatabricksCLI.run(loginArguments, seconds: 185)
-        await Self.clearTokens()
+    package enum SignInMethod: Sendable { case profile, browser, url }
+
+    static func signInTarget(_ method: SignInMethod, for requested: Workspace,
+                             connections: [Connection], config: String) throws -> Connection {
+        func matchesName(_ name: String) -> Bool {
+            if method == .url { return name.trimmingCharacters(in: .whitespaces).lowercased() == newProfileName }
+            return name == requested.name
+        }
+        let sections = sectionCount(in: config, matching: matchesName)
+        let listed = connections.filter { matchesName($0.workspace.name) }
+        guard method == .url else {
+            guard sections <= 1, listed.count == 1, let existing = listed.first, existing.workspace == requested else {
+                throw VoiceError("プロファイルの接続先を確認できません。再読み込みしてプロファイルを選び直してください。")
+            }
+            if existing.oauth { _ = try destination(requested.host) }
+            guard existing.oauth || method == .profile else {
+                throw VoiceError("このプロファイルはブラウザ認証を使っていません。CLI の設定を確認してください。")
+            }
+            return existing
+        }
+        guard requested.name == newProfileName else { throw VoiceError("URL とワークスペース ID を確認してください。") }
+        let wanted = try destination(requested.host)
+        if sections == 0, listed.isEmpty { return (requested, true) }
+        guard sections == 1, listed.count == 1, let existing = listed.first, existing.oauth,
+              existing.workspace.name == requested.name,
+              let saved = try? destination(existing.workspace.host), saved.host == wanted.host,
+              wanted.id == nil || wanted.id == saved.id else {
+            throw VoiceError("univo プロファイルは別の接続先か認証方法で設定済みのため、上書きしません。"
+                             + "一覧から選ぶか、Databricks の設定ファイルの [univo] を確認してください。")
+        }
+        return existing
+    }
+
+    package func signIn(_ method: SignInMethod) async throws -> SignInResult {
+        let before = try await Self.configuration()
+        let target = try Self.signInTarget(method, for: self, connections: before.connections, config: before.config)
+        var resolved = target.workspace
+        if method != .profile {
+            await Self.clearTokens()
+            _ = try await DatabricksCLI.run(target.workspace.loginArguments, seconds: 185)
+            await Self.clearTokens()
+            let saved = try await Self.connections().filter { $0.workspace.name == target.workspace.name }
+            guard saved.count == 1, saved[0].oauth,
+                  let discovered = target.workspace.resolvedAfterLogin(in: saved.map(\.workspace)) else {
+                throw VoiceError("保存したプロファイルを確認できません。再読み込みしてください。")
+            }
+            resolved = discovered
+        }
+        let data = try await DatabricksCLI.run(["current-user", "me", "--attributes", "id,userName", "--profile", resolved.name],
+                                               host: resolved.host)
+        try Task.checkCancellation()
+        let userName = try Self.userName(data)
+        let after = try await Self.configuration()
+        let current = try Self.signInTarget(.profile, for: resolved, connections: after.connections, config: after.config)
+        guard current.oauth == target.oauth else {
+            throw VoiceError("接続先が変更されました。プロファイルを選び直してください。")
+        }
+        return (resolved, after.connections, userName)
+    }
+
+    static func userName(_ data: Data) throws -> String {
+        struct User: Decodable { let id, userName: String }
+        let user = try? JSONDecoder().decode(User.self, from: data)
+        guard let id = user?.id, !id.isEmpty,
+              let name = user?.userName.trimmingCharacters(in: .whitespacesAndNewlines),
+              !name.isEmpty, name.rangeOfCharacter(from: .controlCharacters) == nil else {
+            throw VoiceError("Databricks のユーザーを確認できませんでした。ログインし直してください。")
+        }
+        return name
     }
 }

@@ -13,7 +13,7 @@ extension AppPreferenceTests {
         app.tour = .translation
         app.provider = .databricks
         app.cliState = .ready
-        app.profiles = [Workspace(name: "demo", host: "https://example.cloud.databricks.com")]
+        app.connections = [(Workspace(name: "demo", host: "https://example.cloud.databricks.com"), true)]
         app.selectedWorkspace = app.profiles[0]
         app.targetLanguage = "en_GB"
         let run = try #require(app.makeRecordingRun(.translate))

@@ -150,11 +150,8 @@ struct TourView: View {
     }
 
     private var showsContinue: Bool {
-        switch app.provider {
-        case .chatGPT: app.configured
-        case .databricks:
-            app.showingDatabricks && app.databricksRoute == .workspaces && app.cliState == .ready && !app.profiles.isEmpty
-        }
+        guard app.configured, !app.loginBusy else { return false }
+        return app.showingDatabricks ? app.databricksRoute == .account : app.provider == .chatGPT
     }
 
     private var welcome: some View {
@@ -172,7 +169,7 @@ struct TourView: View {
             if showsContinue {
                 Button { app.tour = .access } label: {
                     Text(app.provider.labels.continueTitle).frame(maxWidth: .infinity)
-                }.buttonStyle(ContinueButton()).disabled(app.loginBusy || !app.configured)
+                }.buttonStyle(ContinueButton())
             }
             Text(app.privacyNote)
                 .font(.callout).foregroundStyle(.secondary).lineSpacing(2).multilineTextAlignment(.center)
