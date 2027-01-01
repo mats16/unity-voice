@@ -80,10 +80,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
         let destination = configured ? provider.labels.service : "選択したサービス"
         return "音声はこの Mac で文字に変換します。\n文字起こしと整文・翻訳の指示だけを \(destination) に送ります。"
     }
-    enum CLIState: Equatable {
-        case checking, missing(homebrew: Bool), installing, ready
-        static var notInstalled: Self { .missing(homebrew: DatabricksCLI.homebrewAvailable) }
-    }
+    enum CLIState { case checking, missing, installing, ready }
     var cliState = CLIState.checking
     var profiles: [Workspace] = []
     enum DatabricksRoute { case providers, workspaces, newWorkspace }
@@ -354,7 +351,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
         loginBusy = true
         defer { loginBusy = false }
         guard DatabricksCLI.executable != nil else {
-            cliState = .notInstalled
+            cliState = .missing
             profiles = []
             message = ""
             return
@@ -368,26 +365,11 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
         } catch { message = error.localizedDescription }
     }
 
-    func confirmInstallation(using installer: DatabricksCLI.Installer) {
-        guard showingDatabricks, case .missing = cliState, !busy, !loginBusy, settings.attachedSheet == nil else { return }
+    func confirmInstallation() {
+        guard showingDatabricks, cliState == .missing, !busy, !loginBusy, settings.attachedSheet == nil else { return }
         let alert = NSAlert()
         alert.messageText = "Databricks CLI をインストールしますか？"
-        switch installer {
-        case .archive:
-            alert.informativeText = """
-            Databricks の公式 GitHub から v\(DatabricksCLI.version) をダウンロードし、検証後にこの Mac のユーザー専用フォルダに保存します。
-
-            ~/.local/bin/databricks
-
-            管理者権限は不要です。既存のファイルやシェル設定は変更しません。
-            """
-        case .homebrew:
-            alert.informativeText = """
-            この Mac の Homebrew で次のコマンドを実行します。
-
-            brew install databricks/tap/databricks
-            """
-        }
+        alert.informativeText = "この Mac に合った方法で、Databricks の公式ツールをインストールします。完了すると、接続先を選べます。"
         alert.addButton(withTitle: "インストール")
         alert.addButton(withTitle: "キャンセル")
         alert.beginSheetModal(for: settings) { response in
@@ -396,10 +378,10 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
             self.message = ""
             Task {
                 do {
-                    try await DatabricksCLI.install(using: installer)
+                    try await DatabricksCLI.install()
                     await self.refreshWorkspaces()
                 } catch {
-                    self.cliState = .notInstalled
+                    self.cliState = .missing
                     self.message = "インストールできませんでした。\n" + error.localizedDescription
                 }
             }
@@ -587,7 +569,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
         if recording { stopRecording(); return }
         guard !busy, !loginBusy, !confirmPlan, cliState != .installing else { return }
         if let tour, tour.mode != mode { return }
-        if provider == .databricks && DatabricksCLI.executable == nil { cliState = .notInstalled }
+        if provider == .databricks && DatabricksCLI.executable == nil { cliState = .missing }
         guard let run = makeRecordingRun(mode) else {
             if tour != nil { tour = .welcome } else { pane = .account }
             message = provider.labels.connectionPrompt

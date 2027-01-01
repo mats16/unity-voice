@@ -19,7 +19,6 @@ public enum DatabricksCLI {
     }
 
     public static var executable: URL? { find(in: searchPaths) }
-    public static var homebrewAvailable: Bool { find("brew", in: searchPaths) != nil }
 
     static func find(_ name: String = "databricks", in directories: [String]) -> URL? {
         for directory in directories where directory.hasPrefix("/") {
@@ -33,13 +32,23 @@ public enum DatabricksCLI {
         return nil
     }
 
-    public enum Installer: Sendable { case homebrew, archive }
+    public static func install() async throws {
+        try await install(in: searchPaths, fromArchive: installArchive)
+    }
 
-    public static func install(using installer: Installer = .archive) async throws {
-        if installer == .homebrew {
-            return try await installWithHomebrew(in: searchPaths)
+    static func install(in directories: [String], fromArchive: () async throws -> Void) async throws {
+        guard find(in: directories) == nil else { return }
+        if let brew = find("brew", in: directories) {
+            try await installWithHomebrew(brew)
+        } else {
+            try await fromArchive()
         }
-        guard executable == nil else { return }
+        guard find(in: directories) != nil else {
+            throw VoiceError("Databricks CLI が見つかりません。「CLI を再確認」を押してください。")
+        }
+    }
+
+    private static func installArchive() async throws {
         let name = "databricks_cli_\(version)_darwin_\(architecture).zip"
         let url = URL(string: "https://github.com/databricks/cli/releases/download/v\(version)/\(name)")!
         let (archive, response) = try await URLSession.shared.download(from: url)
@@ -50,11 +59,7 @@ public enum DatabricksCLI {
         try await unpack(archive, to: userBin)
     }
 
-    static func installWithHomebrew(in directories: [String]) async throws {
-        guard find(in: directories) == nil else { return }
-        guard let brew = find("brew", in: directories) else {
-            throw VoiceError("Homebrew が見つかりません。「Databricks CLI をインストール…」を押してください。")
-        }
+    private static func installWithHomebrew(_ brew: URL) async throws {
         let process = Process()
         process.executableURL = brew
         process.arguments = ["install", "databricks/tap/databricks"]
@@ -66,10 +71,7 @@ public enum DatabricksCLI {
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
         guard try await runInstaller(process) == 0 else {
-            throw VoiceError("Homebrew の処理に失敗しました。「Databricks CLI をインストール…」からやり直せます。")
-        }
-        guard find(in: directories) != nil else {
-            throw VoiceError("Homebrew の処理後に Databricks CLI が見つかりません。CLI を再確認してください。")
+            throw VoiceError("Homebrew の処理に失敗しました。ネットワーク接続と書き込み権限を確認してください。")
         }
     }
 

@@ -131,19 +131,15 @@ struct LoginView: View {
 
     @ViewBuilder private var databricksControls: some View {
         switch app.cliState {
-        case .missing(let homebrew):
+        case .missing:
             Text("ログインに必要なツールをこの Mac にインストールします。")
                 .foregroundStyle(.secondary).frame(maxWidth: .infinity)
                 .multilineTextAlignment(.center)
-            Button { app.confirmInstallation(using: .archive) } label: {
+            Button { app.confirmInstallation() } label: {
                 Text("Databricks CLI をインストール…").frame(maxWidth: .infinity)
             }.buttonStyle(ContinueButton())
-            HStack(spacing: 24) {
-                if homebrew {
-                    Button("Homebrew でインストール…") { app.confirmInstallation(using: .homebrew) }
-                }
-                Button("CLI を再確認") { Task { await app.refreshWorkspaces() } }
-            }.buttonStyle(.plain).frame(maxWidth: .infinity)
+            Button("CLI を再確認") { Task { await app.refreshWorkspaces() } }
+                .buttonStyle(.plain).frame(maxWidth: .infinity)
         case .checking:
             loading("Databricks CLI を確認中…")
         case .installing:

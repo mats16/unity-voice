@@ -20,7 +20,7 @@ macOS 26 以降のメニューバーアプリです。音声は Mac で文字に
 2. 整文と翻訳の接続先を選びます。あとで **設定** の **アカウント** から切り替えられます。
 3. 選んだサービスにログインします。
    - **Continue with ChatGPT** を押し、ブラウザでアカウントとワークスペースを確認して、univo にプランの利用を許可します。API キーや CLI は不要です。初回は確認画面で **確認しました** を押します。次回からは、この Mac のキーチェーンからログイン状態を復元します。
-   - **Continue with Databricks** を押します。**Databricks CLI をインストール…** が表示されたら、ボタンを押して確認画面で **インストール** を選びます。Homebrew や管理者権限は不要です。完了すると接続先を選べます。
+   - **Continue with Databricks** を押します。**Databricks CLI をインストール…** が表示されたら、ボタンを押して確認画面で **インストール** を選びます。univo がこの Mac に合う方法でインストールします。完了すると接続先を選べます。
      - 既存のプロファイルを使うには、一覧で名前と接続先 URL を確認して行を選びます。選択はその場で保存されます。期限切れの場合は **再ログイン** を押します。ツアーでは **このプロファイルで続ける** を押します。
      - 新しく接続するには、**ワークスペース URL でログイン** を押します。HTTPS URL を貼り付け、**Databricks にログイン** を押します。ブラウザで認証すると、新しいプロファイルを保存します。
      - 左上の **戻る** で URL 入力から一覧へ、一覧からログイン方法の選択へ戻れます。保存済みの接続先は変わりません。
@@ -40,11 +40,12 @@ Databricks の利用中に ChatGPT のログインをキャンセルしても、
 
 ログアウトしても登録情報は残ります。Databricks の利用中でも **アカウント** の **別の ChatGPT アカウントでログイン** から、登録 ID の末尾で以前のアカウントやワークスペースを選び直すか、**新しいアカウントを追加** を選べます。以前のログインが残っている場合は、同じ画面で **ChatGPT からログアウト** を押してから選び直してください。Databricks の接続先は変わりません。
 
-**Databricks** のログインに必要な CLI は、セットアップツアーと **設定** の **アカウント** からインストールできます。univo はアプリの `PATH`、`/opt/homebrew/bin`、`/usr/local/bin`、`~/.local/bin` の順に CLI を探します。見つからない場合は次の操作ができます。
+**Databricks** のログインに必要な CLI は、セットアップツアーと **設定** の **アカウント** からインストールできます。自分で[公式手順](https://docs.databricks.com/aws/en/dev-tools/cli/install)に沿って導入した場合は **CLI を再確認** を押します。
 
-- **Databricks CLI をインストール…** を押すと、確認後に公式 GitHub から macOS 用の CLI 1.21.0 をダウンロードします。univo は SHA-256 を照合し、`~/.local/bin/databricks` に保存します。既存のファイルやシェル設定は変更しません。
-- Homebrew がある Mac では **Homebrew でインストール…** も選べます。確認後に `brew install databricks/tap/databricks` を実行します。バージョンは Homebrew の配布内容に従います。
-- 自分で[公式手順](https://docs.databricks.com/aws/en/dev-tools/cli/install)に沿って導入した場合は **CLI を再確認** を押します。
+univo はアプリの `PATH`、`/opt/homebrew/bin`、`/usr/local/bin`、`~/.local/bin` の順に CLI を探します。既存の CLI があればそのまま使います。見つからない場合は、インストールの承認後に次の方法を自動で選びます。
+
+- Homebrew があれば `brew install databricks/tap/databricks` を実行します。
+- Homebrew がなければ、公式 GitHub から macOS 用の CLI 1.21.0 をダウンロードします。SHA-256 を照合し、`~/.local/bin/databricks` に保存します。管理者権限は不要です。既存のファイルやシェル設定は変更しません。
 
 ## 音声入力と翻訳
 

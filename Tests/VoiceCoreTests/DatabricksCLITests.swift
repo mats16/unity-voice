@@ -22,7 +22,19 @@ import Testing
     #expect(DatabricksCLI.find(in: paths)?.path == a.path)
 }
 
-@Test func homebrewInstallChecksTheResultAndSkipsAnExistingCLI() async throws {
+@Test func installUsesArchiveWithoutAnExecutableBrew() async throws {
+    let files = FileManager.default
+    let bin = files.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? files.removeItem(at: bin) }
+    try files.createDirectory(at: bin, withIntermediateDirectories: true)
+    try Data().write(to: bin.appending(path: "brew"))
+    try await DatabricksCLI.install(in: [bin.path]) {
+        try files.createSymbolicLink(at: bin.appending(path: "databricks"), withDestinationURL: URL(filePath: "/usr/bin/true"))
+    }
+    #expect(DatabricksCLI.find(in: [bin.path]) != nil)
+}
+
+@Test func installUsesHomebrewWhenAvailableAndSkipsAnExistingCLI() async throws {
     let files = FileManager.default
     let bin = files.temporaryDirectory.appending(path: "test brew " + UUID().uuidString)
     defer { try? files.removeItem(at: bin) }
@@ -33,10 +45,11 @@ import Testing
         try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: brew.path)
     }
     func install() async throws {
-        try await DatabricksCLI.installWithHomebrew(in: [bin.path])
+        try await DatabricksCLI.install(in: [bin.path]) {
+            Issue.record("Homebrew がある場合は ZIP をダウンロードしない")
+        }
     }
 
-    await #expect(throws: VoiceError.self) { try await install() }
     try stub("exit 1")
     await #expect(throws: VoiceError.self) { try await install() }
     try stub("exit 0")
@@ -68,7 +81,9 @@ func officialArchivePreservesExistingBinary() async throws {
     let files = FileManager.default
     let bin = files.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? files.removeItem(at: bin) }
-    try await DatabricksCLI.unpack(zip, to: bin)
+    try await DatabricksCLI.install(in: [bin.path]) {
+        try await DatabricksCLI.unpack(zip, to: bin)
+    }
     let cli = try #require(DatabricksCLI.find(in: [bin.path]))
     let version = Pipe()
     let process = Process()

@@ -142,7 +142,7 @@ struct AppPreferenceTests {
         app.provider = .chatGPT
         #expect(!app.configured && app.makeRecordingRun(.dictate) == nil)
         app.chatGPT = try sampleSession()
-        app.cliState = .missing(homebrew: false)
+        app.cliState = .missing
         app.databricksRoute = .newWorkspace
         let chat = try #require(app.makeRecordingRun(.translate))
         #expect(chat.formatter.target?.identifier == app.targetLanguage)
@@ -312,14 +312,10 @@ struct AppPreferenceTests {
         app.loginBusy = false
         app.cliState = .checking
         try await snapshot("databricks-checking")
-        app.cliState = .missing(homebrew: false)
+        app.cliState = .missing
         try await snapshot("databricks-missing-cli")
-        app.cliState = .missing(homebrew: true)
-        try await snapshot("databricks-homebrew")
         app.tour = nil
         app.pane = .account
-        try await snapshot("account-homebrew")
-        app.cliState = .missing(homebrew: false)
         try await snapshot("account-missing-cli")
         app.pane = .general
         app.tour = .welcome
@@ -372,7 +368,7 @@ struct AppPreferenceTests {
         app.shortcutStyle = .capsLock
         try await snapshot("caps-lock")
         app.provider = .chatGPT
-        app.cliState = .missing(homebrew: false)
+        app.cliState = .missing
         app.tour = .welcome
         try await snapshot("chatgpt")
         app.tour = nil
