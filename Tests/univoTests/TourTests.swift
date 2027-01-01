@@ -261,7 +261,7 @@ struct AppPreferenceTests {
         app.chatGPT = try sampleSession()
         app.signIn(to: dev, via: .profile) { _, _ in throw VoiceError("接続できません") }
         while app.loginBusy { await Task.yield() }
-        #expect(app.provider == .chatGPT && app.selectedWorkspace == nil)
+        #expect(app.provider == .chatGPT && app.chatGPT != nil && app.selectedWorkspace == nil)
         #expect(app.databricksRoute == .failed(dev) && !app.message.isEmpty)
         app.leaveDatabricksRoute()
         let connections = app.connections
@@ -278,6 +278,7 @@ struct AppPreferenceTests {
         let stored = try #require(defaults.data(forKey: "workspace"))
         #expect(try JSONDecoder().decode(Workspace.self, from: stored) == dev)
         #expect(app.provider == .databricks && app.databricksUserName == "user@example.com")
+        #expect(app.chatGPT == nil && !app.confirmPlan)
         #expect(univo.App().databricksRoute == .account)
         app.databricksRoute = .workspaces
         app.signIn(to: prod, via: .profile) { _, _ in (prod, connections, "other@example.com") }
@@ -345,9 +346,13 @@ struct AppPreferenceTests {
             #expect(app.chatGPTNeedsLogout == !(failure is ChatGPTSession.SignedOut))
         }
         #expect(app.message == ChatGPTSession.localLogoutMessage)
-        app.chatGPT = try sampleSession()
-        app.selectProvider(.chatGPT)
+        app.databricksUserName = "dev@example.com"
+        let session = try sampleSession()
+        let (attempts, signal) = AsyncStream.makeStream(of: Bool.self)
+        app.selectProvider(.chatGPT) { signal.yield(true); return session }
+        for await _ in attempts { break }
         #expect(app.provider == .chatGPT && univo.App().provider == .chatGPT)
+        #expect(app.chatGPT != nil && app.databricksUserName == nil)
     }
 
     private func sampleSession() throws -> ChatGPTSession {
@@ -494,16 +499,12 @@ struct AppPreferenceTests {
         app.connections = [(many[0], false)]
         try await snapshot("databricks-cli-account")
         app.connections = [(many[0], true)]
-        app.message = ChatGPTSession.localLogoutMessage
-        try await snapshot("databricks-local-logout")
-        app.message = ""
-        app.chatGPT = try sampleSession()
-        try await snapshot("databricks-loaded-chatgpt")
-        app.chatGPT = nil
+        app.leaveDatabricksRoute()
+        try await snapshot("change-service")
         app.signIn { throw ChatGPTError.logoutRequired }
         while app.loginBusy { await Task.yield() }
         #expect(app.chatGPTNeedsLogout && app.provider == .databricks && app.configured)
-        try await snapshot("databricks-retained-chatgpt")
+        try await snapshot("change-service-logout-required")
         app.chatGPTNeedsLogout = false
         app.chatGPTClients = []
         app.message = ""
@@ -545,6 +546,7 @@ struct AppPreferenceTests {
         app.tour = .done
         try await snapshot("dark")
         app.provider = .databricks
+        app.chatGPT = nil
         app.cliState = .ready
         app.connections = many.map { ($0, true) }
         app.databricksRoute = .workspaces

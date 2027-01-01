@@ -61,20 +61,10 @@ struct LoginView: View {
             } else {
                 providerButtons.disabled(app.loginBusy).transition(.opacity)
             }
-            if !app.loginBusy && app.cliState != .installing &&
-                (!app.showingDatabricks || (app.tour == nil && app.databricksRoute == .account)) {
-                if app.provider == .databricks, app.databricksRoute == .account, let session = app.chatGPT {
-                    Divider()
-                    HStack {
-                        Label(session.email ?? "ChatGPT", systemImage: "person.crop.circle")
-                            .lineLimit(1).truncationMode(.middle)
-                        Spacer()
-                        switchProviderButtons
-                        Button("ChatGPT からログアウト") { app.signOut() }
-                    }
-                } else if app.chatGPTNeedsLogout || (app.provider != .chatGPT && app.chatGPT != nil) {
+            if !app.showingDatabricks && !app.loginBusy && app.chatGPT == nil {
+                if app.chatGPTNeedsLogout {
                     Button("ChatGPT からログアウト") { app.signOut() }.buttonStyle(.link)
-                } else if app.chatGPT == nil && !app.chatGPTClients.isEmpty {
+                } else if !app.chatGPTClients.isEmpty {
                     Menu {
                         ForEach(app.chatGPTClients, id: \.self) { client in
                             Button("ChatGPT · \(client.suffix(8))") {
@@ -102,6 +92,8 @@ struct LoginView: View {
 
     private var providerButtons: some View {
         VStack(spacing: 15) {
+            Text("どちらか一方を選んでログインしてください。")
+                .font(.callout).foregroundStyle(.secondary)
             ForEach(App.Provider.allCases, id: \.self) { provider in
                 Button(provider.signInTitle) { app.selectProvider(provider) }
                     .buttonStyle(ProviderButton(provider: provider))
@@ -124,7 +116,10 @@ struct LoginView: View {
                     Button { app.leaveDatabricksRoute() } label: {
                         Image(systemName: "chevron.left").frame(width: 32, height: 32)
                             .background(.primary.opacity(0.055), in: Circle())
-                    }.help("戻る").accessibilityLabel("戻る")
+                        if app.databricksRoute == .account && app.tour == nil {
+                            Text("サービスを変更")
+                        }
+                    }.accessibilityLabel(app.databricksRoute == .account ? "サービスを変更" : "戻る")
                     Spacer()
                     if app.cliState == .ready && (app.databricksRoute == .workspaces || app.databricksRoute == .account) {
                         Button { Task { await app.refreshWorkspaces() } } label: {

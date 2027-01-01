@@ -233,13 +233,18 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
             databricksRoute = .workspaces
             Task { await refreshWorkspaces() }
         case .chatGPT:
-            if let chatGPT { connect(chatGPT) }
-            else { Task { await restoreChatGPT(interactive: true, restore: restore) } }
+            Task { await restoreChatGPT(interactive: true, restore: restore) }
         }
     }
 
     private func activate(_ choice: Provider) {
         Workspace.clearTokens()
+        if choice == .databricks {
+            chatGPT = nil
+            confirmPlan = false
+        } else {
+            databricksUserName = nil
+        }
         provider = choice
         databricksRoute = choice == .databricks ? .account : .providers
         UserDefaults.standard.set(choice.rawValue, forKey: "provider")
