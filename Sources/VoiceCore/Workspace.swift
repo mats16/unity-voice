@@ -158,12 +158,12 @@ public struct Workspace: Codable, Hashable, Sendable {
         let suffixes = [".cloud.databricks.com", ".gcp.databricks.com", ".azuredatabricks.net",
                         ".cloud.databricks.us", ".databricks.azure.us", ".databricks.azure.cn"]
         guard suffixes.contains(where: address.host.hasSuffix) else {
-            throw VoiceError("このドメインは univo の Databricks 認証に対応していません。別のプロファイルを選択してください。")
+            throw VoiceError("このドメインは Unity Voice の Databricks 認証に対応していません。別のプロファイルを選択してください。")
         }
         return address
     }
 
-    public static let newProfileName = "univo"
+    public static let newProfileName = "unity-voice"
 
     public static func newProfile(url: String) throws -> Workspace {
         let (host, id) = try destination(url, pasted: true)
@@ -201,7 +201,7 @@ public struct Workspace: Codable, Hashable, Sendable {
               existing.workspace.name == requested.name,
               let saved = try? destination(existing.workspace.host), saved.host == wanted.host,
               wanted.id == nil || wanted.id == saved.id else {
-            throw VoiceError("univo プロファイルは別の接続先か認証方法で設定済みのため、上書きしません。"
+            throw VoiceError("\(newProfileName) プロファイルは別の接続先か認証方法で設定済みのため、上書きしません。"
                              + "一覧に接続先がない場合は、Databricks CLI で別名のプロファイルを作成し、一覧を再読み込みしてください。")
         }
         return existing

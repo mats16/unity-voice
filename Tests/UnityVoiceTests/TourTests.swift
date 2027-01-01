@@ -2,11 +2,11 @@ import Sparkle
 import SwiftUI
 import Testing
 @testable import VoiceCore
-@testable import univo
+@testable import UnityVoice
 
 @MainActor @Test func recordingRequestsLeaveInstallationAlone() {
     _ = NSApplication.shared
-    let app = univo.App()
+    let app = UnityVoice.App()
     app.cliState = .installing
     app.message = "インストール中"
     for mode in Mode.allCases {
@@ -20,7 +20,7 @@ import Testing
 
 @MainActor @Test func updatesNeverRelaunchDuringSignInOrInstallation() {
     _ = NSApplication.shared
-    let app = univo.App()
+    let app = UnityVoice.App()
     let updater = app.updates.updater
     #expect(!updater.canCheckForUpdates, "テストでは Sparkle を起動しない")
     #expect(app.updaterShouldRelaunchApplication(updater) && app.message.isEmpty)
@@ -43,7 +43,7 @@ import Testing
 struct AppPreferenceTests {
     @Test func updateQuitRechecksWorkStartedAfterRelaunchApproval() throws {
         _ = NSApplication.shared
-        let app = univo.App()
+        let app = UnityVoice.App()
         let updater = app.updates.updater
         let delegate: SPUUpdaterDelegate = app
         #expect(app.updaterShouldRelaunchApplication(updater))
@@ -75,7 +75,7 @@ struct AppPreferenceTests {
 
     @Test func recordingRequiresTheSelectedProviderToBeReady() throws {
         _ = NSApplication.shared
-        let app = univo.App()
+        let app = UnityVoice.App()
         let saved = UserDefaults.standard.data(forKey: "workspace")
         defer { UserDefaults.standard.set(saved, forKey: "workspace") }
         let workspace = Workspace(name: "demo", host: "https://demo.cloud.databricks.com?w=1")
@@ -106,7 +106,7 @@ struct AppPreferenceTests {
     @Test func practiceIsIsolated() async throws {
         let workspace = try Workspace.newProfile(url: "https://demo.cloud.databricks.com")
         _ = NSApplication.shared
-        let app = univo.App()
+        let app = UnityVoice.App()
         let saved = UserDefaults.standard.data(forKey: "workspace")
         defer { UserDefaults.standard.set(saved, forKey: "workspace") }
         app.latest = "直前の翻訳"
@@ -200,7 +200,7 @@ struct AppPreferenceTests {
     @Test(.enabled(if: ProcessInfo.processInfo.environment["VOICE_UI_DIR"] != nil))
     func renderScreensPracticeRecovery() async throws {
         _ = NSApplication.shared
-        let app = univo.App()
+        let app = UnityVoice.App()
         app.provider = .chatGPT
         app.chatGPT = try sampleSession()
         app.tour = .list
@@ -239,7 +239,7 @@ struct AppPreferenceTests {
 
     @Test func workspaceChoiceIsExplicitAndBackKeepsTheSavedEndpoint() async throws {
         _ = NSApplication.shared
-        let app = univo.App()
+        let app = UnityVoice.App()
         let defaults = UserDefaults.standard
         let saved = ["workspace", "provider"].map { ($0, defaults.object(forKey: $0)) }
         defer { for (key, value) in saved { defaults.set(value, forKey: key) } }
@@ -279,7 +279,7 @@ struct AppPreferenceTests {
         #expect(try JSONDecoder().decode(Workspace.self, from: stored) == dev)
         #expect(app.provider == .databricks && app.databricksUserName == "user@example.com")
         #expect(app.chatGPT == nil && !app.confirmPlan)
-        #expect(univo.App().databricksRoute == .account)
+        #expect(UnityVoice.App().databricksRoute == .account)
         app.databricksRoute = .workspaces
         app.signIn(to: prod, via: .profile) { _, _, _ in (prod, connections, "other@example.com") }
         app.cancelSignIn()
@@ -318,7 +318,7 @@ struct AppPreferenceTests {
         #expect(app.databricksRoute == .providers && app.selectedWorkspace == dev)
         #expect((app.makeRecordingRun(.dictate)?.provider as? DatabricksProvider)?.expectedHost == dev.host)
         app.selectedWorkspace = nil
-        #expect(univo.App().databricksRoute == .providers)
+        #expect(UnityVoice.App().databricksRoute == .providers)
     }
 
     @Test func browserSignInRequiresReverificationAfterTheCLIStarts() async throws {
@@ -326,7 +326,7 @@ struct AppPreferenceTests {
         let defaults = UserDefaults.standard
         let saved = ["workspace", "provider"].map { ($0, defaults.object(forKey: $0)) }
         defer { for (key, value) in saved { defaults.set(value, forKey: key) } }
-        let app = univo.App()
+        let app = UnityVoice.App()
         let workspace = try Workspace.newProfile(url: "https://demo.cloud.databricks.com")
         app.provider = .databricks
         app.cliState = .ready
@@ -350,7 +350,7 @@ struct AppPreferenceTests {
             while app.loginBusy { await Task.yield() }
             #expect(app.databricksRoute == .failed(workspace) && !app.message.isEmpty)
             #expect(app.makeRecordingRun(.dictate) == nil && app.databricksUserName == nil)
-            let reopened = univo.App()
+            let reopened = UnityVoice.App()
             reopened.connections = app.connections
             #expect(reopened.selectedWorkspace == nil)
             app.signIn(to: workspace, via: .profile) { _, _, _ in (workspace, app.connections, "verified@example.com") }
@@ -361,7 +361,7 @@ struct AppPreferenceTests {
 
     @Test func failedChatGPTSwitchPreservesDatabricks() async throws {
         _ = NSApplication.shared
-        let app = univo.App()
+        let app = UnityVoice.App()
         let defaults = UserDefaults.standard
         let previous = defaults.string(forKey: "provider")
         let model = defaults.string(forKey: "chatGPTModel")
@@ -405,7 +405,7 @@ struct AppPreferenceTests {
             #expect(app.loginBusy && app.restoringChatGPT)
             while app.restoringChatGPT { await Task.yield() }
             #expect(!app.loginBusy && !app.waitingForBrowser && app.chatGPT == nil)
-            #expect(app.provider == .databricks && univo.App().provider == .databricks)
+            #expect(app.provider == .databricks && UnityVoice.App().provider == .databricks)
         }
         app.selectProvider(.chatGPT) {
             Issue.record("キャンセル後に復元を開始しました")
@@ -419,20 +419,20 @@ struct AppPreferenceTests {
             app.selectProvider(.chatGPT) { throw failure }
             while app.loginBusy { await Task.yield() }
             #expect((app.makeRecordingRun(.translate)?.provider as? DatabricksProvider)?.expectedHost == app.profiles[0].host)
-            #expect(univo.App().provider == .databricks)
+            #expect(UnityVoice.App().provider == .databricks)
             #expect(app.chatGPTNeedsLogout == !(failure is ChatGPTSession.SignedOut))
         }
         #expect(app.message == ChatGPTSession.localLogoutMessage)
         app.databricksUserName = "dev@example.com"
         app.selectProvider(.chatGPT) { session }
         while app.loginBusy { await Task.yield() }
-        #expect(app.provider == .chatGPT && univo.App().provider == .chatGPT)
+        #expect(app.provider == .chatGPT && UnityVoice.App().provider == .chatGPT)
         #expect(app.chatGPT != nil && app.databricksUserName == nil)
     }
 
     @Test func secondShortcutCancelsMicrophonePreparation() throws {
         _ = NSApplication.shared
-        let app = univo.App()
+        let app = UnityVoice.App()
         let defaults = UserDefaults.standard
         let saved = ["provider", "chatGPTModel"].map { ($0, defaults.object(forKey: $0)) }
         defer { for (key, value) in saved { defaults.set(value, forKey: key) } }
@@ -459,11 +459,11 @@ struct AppPreferenceTests {
 
     @Test(.enabled(if: ProcessInfo.processInfo.environment["VOICE_UI_DIR"] != nil))
     func renderScreens() async throws {
-        #expect(univo.App.Provider.chatGPT.logo?.isValid == true)
-        #expect(univo.App.Provider.databricks.logo?.isValid == true)
+        #expect(UnityVoice.App.Provider.chatGPT.logo?.isValid == true)
+        #expect(UnityVoice.App.Provider.databricks.logo?.isValid == true)
         let path = try #require(ProcessInfo.processInfo.environment["VOICE_UI_DIR"])
         _ = NSApplication.shared
-        let app = univo.App()
+        let app = UnityVoice.App()
         let defaults = UserDefaults.standard
         let saved = ["model", "effort", "chatGPTModel", "language", "workspace", "microphoneID"].map { ($0, defaults.object(forKey: $0)) }
         defer {

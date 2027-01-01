@@ -59,7 +59,7 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 10) {
                 BrandMark(size: 30)
-                Text("univo").font(.system(size: 16, weight: .semibold))
+                Text("Unity Voice").font(.system(size: 16, weight: .semibold))
             }.padding(.leading, 10).padding(.bottom, 23)
             ForEach(App.Pane.allCases, id: \.self) { page in
                 Button {
@@ -243,7 +243,7 @@ struct PermissionsView: View {
             else { Button("許可する") { app.allowAccessibility() }.buttonStyle(.borderedProminent).disabled(app.busy) }
         }
         if app.modifierState == .unavailable {
-            Text("キーを検出できません。univo を開き直してください。").foregroundStyle(.orange)
+            Text("キーを検出できません。Unity Voice を開き直してください。").foregroundStyle(.orange)
         }
     }
     private var allowed: some View {
@@ -289,7 +289,7 @@ private struct MicrophonePicker: View {
         } else if missing {
             "再接続するか、別のマイクを選んでください。"
         } else {
-            "univo だけでこのマイクを使います。"
+            "Unity Voice だけでこのマイクを使います。"
         }
         SettingRow("使用するマイク", note) {
             ChoiceMenu(title: "使用するマイク", value: selection.isEmpty ? system : selected?.name ?? "未接続",

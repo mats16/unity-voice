@@ -84,7 +84,7 @@ func repeatedProfileLookup() async throws {
     let url = " https://Demo.cloud.databricks.com/editor/abc?o=123&other=ignored#page "
     let profile = try Workspace.newProfile(url: url)
     #expect(profile.host == "https://demo.cloud.databricks.com?w=123")
-    #expect(profile.name == "univo")
+    #expect(profile.name == "unity-voice")
     #expect(profile.loginArguments.starts(with: ["auth", "login", "--host", profile.host,
                                                  "--profile", profile.name, "--client-id", "databricks-cli"]))
     for host in ["adb-123.4.azuredatabricks.net", "demo.gcp.databricks.com"] {
@@ -117,8 +117,8 @@ func repeatedProfileLookup() async throws {
 @Test func urlSignInReusesOnlyTheSameOAuthDestination() throws {
     let bare = try Workspace.newProfile(url: "https://demo.cloud.databricks.com/editor")
     let pinned = try Workspace.newProfile(url: "https://demo.cloud.databricks.com/?o=42")
-    let saved = Workspace(name: "univo", host: "https://demo.cloud.databricks.com?w=42")
-    let section = "[univo]\nhost = https://demo.cloud.databricks.com?w=42\n"
+    let saved = Workspace(name: "unity-voice", host: "https://demo.cloud.databricks.com?w=42")
+    let section = "[unity-voice]\nhost = https://demo.cloud.databricks.com?w=42\n"
     func target(_ requested: Workspace, _ connections: [Workspace.Connection], _ config: String) throws -> Workspace {
         try Workspace.signInTarget(.url, for: requested, connections: connections, config: config).workspace
     }
@@ -129,10 +129,10 @@ func repeatedProfileLookup() async throws {
         (bare, [(saved, false)], section),
         (try Workspace.newProfile(url: "https://demo.cloud.databricks.com/?o=43"), [(saved, true)], section),
         (try Workspace.newProfile(url: "https://other.cloud.databricks.com"), [(saved, true)], section),
-        (pinned, [(Workspace(name: "univo", host: "https://demo.cloud.databricks.com"), true)], "[univo]\n"),
-        (bare, [], "[ univo ]\nhost = https://accounts.cloud.databricks.com\n"),
-        (bare, [], "[Univo]\n"),
-        (bare, [(Workspace(name: "UNIVO", host: saved.host), true)], "[UNIVO]\n"),
+        (pinned, [(Workspace(name: "unity-voice", host: "https://demo.cloud.databricks.com"), true)], "[unity-voice]\n"),
+        (bare, [], "[ unity-voice ]\nhost = https://accounts.cloud.databricks.com\n"),
+        (bare, [], "[Unity-Voice]\n"),
+        (bare, [(Workspace(name: "UNITY-VOICE", host: saved.host), true)], "[UNITY-VOICE]\n"),
         (bare, [(saved, true)], section + section),
     ]
     for (requested, connections, config) in refused {

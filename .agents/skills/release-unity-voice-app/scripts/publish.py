@@ -8,7 +8,7 @@ import tempfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-REPO = "mats16/univo"
+REPO = "mats16/unity-voice"
 BASE = f"https://github.com/{REPO}/releases"
 NS = "{http://www.andymatuschak.org/xml-namespaces/sparkle}"
 
@@ -22,9 +22,15 @@ def require(condition, message):
         raise SystemExit(message)
 
 
-def verify(directory, tmp, version, info):
+def release_base(tag):
+    # The signed v1.1.0 feed predates the repository rename.
+    return "https://github.com/mats16/univo/releases" if tag == "v1.1.0" else BASE
+
+
+def verify(directory, tmp, version, info, base):
     feed = directory / "appcast.xml"
-    archive = directory / f"univo-{version}.zip"
+    slug = info["CFBundleName"].lower().replace(" ", "-")
+    archive = directory / f"{slug}-{version}.zip"
     data, _, footer = feed.read_bytes().rpartition(b"<!-- sparkle-signatures:\n")
     match = re.fullmatch(rb"edSignature: (\S+)\nlength: (\d+)\n-->\s*", footer)
     require(match and int(match[2]) == len(data), "Missing or invalid Sparkle signature block")
@@ -34,14 +40,14 @@ def verify(directory, tmp, version, info):
     enclosure = item.find("enclosure")
     require(item.findtext(NS + "version") == info["CFBundleVersion"] and
             item.findtext(NS + "shortVersionString") == version, "Wrong feed version")
-    require(enclosure.get("url") == f"{BASE}/download/v{version}/{archive.name}" and
+    require(enclosure.get("url") == f"{base}/download/v{version}/{archive.name}" and
             int(enclosure.get("length")) == archive.stat().st_size, "Wrong ZIP URL or size")
     signed = tmp / "signed.xml"
     signed.write_bytes(data)
     output("swift", Path(__file__).with_name("verify.swift"), info["SUPublicEDKey"],
            signed, match[1].decode(), archive, enclosure.attrib[NS + "edSignature"])
     output("ditto", "-x", "-k", archive, tmp)
-    app = tmp / "univo.app"
+    app = tmp / (info["CFBundleName"] + ".app")
     require(plistlib.loads((app / "Contents/Info.plist").read_bytes()) == info, "Wrong app metadata")
     output("codesign", "--verify", "--deep", "--strict", app)
     output("xcrun", "stapler", "validate", app)
@@ -62,10 +68,11 @@ def main():
     tag = f"v{version}"
     head = output("git", "rev-parse", "HEAD")
     require((directory / "commit").read_text().strip() == head, "Build does not match HEAD")
-    require(info["SUFeedURL"] == f"{BASE}/latest/download/appcast.xml", "Unexpected update feed")
+    base = release_base(tag) if args.verify_live else BASE
+    require(info["SUFeedURL"] == f"{base}/latest/download/appcast.xml", "Unexpected update feed")
     with tempfile.TemporaryDirectory() as temp:
         tmp = Path(temp)
-        feed, archive = verify(directory, tmp, version, info)
+        feed, archive = verify(directory, tmp, version, info, base)
         print(f"Verified {tag} build {info['CFBundleVersion']} at {head}", flush=True)
         if args.publish:
             require(not output("git", "status", "--porcelain"), "Dirty worktree")
@@ -81,15 +88,17 @@ def main():
                 previous = output("gh", "api", f"repos/{REPO}/contents/Info.plist?ref={latest}",
                                   "-H", "Accept: application/vnd.github.raw+json")
                 previous = plistlib.loads(previous.encode())
-                for key in ("CFBundleIdentifier", "SUPublicEDKey", "SUFeedURL"):
+                require(previous["SUFeedURL"] == f"{release_base(latest)}/latest/download/appcast.xml",
+                        f"Unexpected update feed in {latest}")
+                for key in ("CFBundleIdentifier", "SUPublicEDKey"):
                     require(info[key] == previous[key], f"Changed {key} since {latest}")
                 require(int(info["CFBundleVersion"]) > int(previous["CFBundleVersion"]), "Increase CFBundleVersion")
-            notes = directory / f"univo-{version}.md"
+            notes = archive.with_suffix(".md")
             body = notes.read_text().strip()
             require(body and body == ET.parse(feed).findtext("channel/item/description", "").strip(),
                     "Check release notes")
             print(output("gh", "release", "create", tag, archive, feed, "-R", REPO, "--target", head,
-                         "--title", f"univo {version}", "--notes-file", notes, "--latest"))
+                         "--title", f"Unity Voice {version}", "--notes-file", notes, "--latest"))
         if args.publish or args.verify_live:
             require(output("gh", "api", f"repos/{REPO}/commits/{tag}", "--jq", ".sha") == head, "Wrong tag")
             downloads = [(path, f"{BASE}/download/{tag}/{path.name}") for path in (feed, archive)]
