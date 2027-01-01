@@ -13,15 +13,17 @@ public enum DatabricksCLI {
 
     private static let userBin = FileManager.default.homeDirectoryForCurrentUser.appending(path: ".local/bin")
 
-    public static var executable: URL? {
+    private static var searchPaths: [String] {
         let path = ProcessInfo.processInfo.environment["PATH"] ?? ""
-        return find(in: path.split(separator: ":").map(String.init) +
-                    ["/opt/homebrew/bin", "/usr/local/bin", userBin.path])
+        return path.split(separator: ":").map(String.init) + ["/opt/homebrew/bin", "/usr/local/bin", userBin.path]
     }
 
-    static func find(in directories: [String]) -> URL? {
+    public static var executable: URL? { find(in: searchPaths) }
+    public static var homebrewAvailable: Bool { find("brew", in: searchPaths) != nil }
+
+    static func find(_ name: String = "databricks", in directories: [String]) -> URL? {
         for directory in directories where directory.hasPrefix("/") {
-            let url = URL(filePath: directory).appending(path: "databricks")
+            let url = URL(filePath: directory).appending(path: name)
             var isDirectory = ObjCBool(false)
             if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory),
                !isDirectory.boolValue, FileManager.default.isExecutableFile(atPath: url.path) {
@@ -31,7 +33,12 @@ public enum DatabricksCLI {
         return nil
     }
 
-    public static func install() async throws {
+    public enum Installer: Sendable { case homebrew, archive }
+
+    public static func install(using installer: Installer = .archive) async throws {
+        if installer == .homebrew {
+            return try await installWithHomebrew(in: searchPaths)
+        }
         guard executable == nil else { return }
         let name = "databricks_cli_\(version)_darwin_\(architecture).zip"
         let url = URL(string: "https://github.com/databricks/cli/releases/download/v\(version)/\(name)")!
@@ -41,6 +48,42 @@ public enum DatabricksCLI {
             throw VoiceError("GitHub から Databricks CLI を取得できませんでした。")
         }
         try await unpack(archive, to: userBin)
+    }
+
+    static func installWithHomebrew(in directories: [String]) async throws {
+        guard find(in: directories) == nil else { return }
+        guard let brew = find("brew", in: directories) else {
+            throw VoiceError("Homebrew が見つかりません。「Databricks CLI をインストール…」を押してください。")
+        }
+        let process = Process()
+        process.executableURL = brew
+        process.arguments = ["install", "databricks/tap/databricks"]
+        process.environment = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("DATABRICKS_") }
+        process.environment?["GIT_TERMINAL_PROMPT"] = "0"
+        process.environment?["HOMEBREW_NO_INSTALL_CLEANUP"] = "1"
+        process.environment?["HOMEBREW_NO_INSTALL_UPGRADE"] = "1"
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        guard try await runInstaller(process) == 0 else {
+            throw VoiceError("Homebrew の処理に失敗しました。「Databricks CLI をインストール…」からやり直せます。")
+        }
+        guard find(in: directories) != nil else {
+            throw VoiceError("Homebrew の処理後に Databricks CLI が見つかりません。CLI を再確認してください。")
+        }
+    }
+
+    private static func runInstaller(_ process: Process) async throws -> Int32 {
+        try Task.checkCancellation()
+        return try await withCheckedThrowingContinuation { continuation in
+            process.terminationHandler = { continuation.resume(returning: $0.terminationStatus) }
+            do {
+                try process.run()
+                DispatchQueue.global().asyncAfter(deadline: .now() + 240) { [weak process] in
+                    if let process, process.isRunning { process.terminate() }
+                }
+            } catch { continuation.resume(throwing: error) }
+        }
     }
 
     static func unpack(_ archive: URL, to directory: URL) async throws {
@@ -57,11 +100,7 @@ public enum DatabricksCLI {
         unzip.executableURL = URL(filePath: "/usr/bin/unzip")
         unzip.arguments = ["-qq", archive.path, "databricks", "-d", temp.path]
         unzip.environment = [:]
-        let status: Int32 = try await withCheckedThrowingContinuation { continuation in
-            unzip.terminationHandler = { continuation.resume(returning: $0.terminationStatus) }
-            do { try unzip.run() } catch { continuation.resume(throwing: error) }
-        }
-        guard status == 0 else { throw VoiceError("Databricks CLI の展開に失敗しました。") }
+        guard try await runInstaller(unzip) == 0 else { throw VoiceError("Databricks CLI の展開に失敗しました。") }
         let binary = temp.appending(path: "databricks")
         try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: binary.path)
         try Task.checkCancellation()

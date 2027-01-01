@@ -22,6 +22,36 @@ import Testing
     #expect(DatabricksCLI.find(in: paths)?.path == a.path)
 }
 
+@Test func homebrewInstallChecksTheResultAndSkipsAnExistingCLI() async throws {
+    let files = FileManager.default
+    let bin = files.temporaryDirectory.appending(path: "test brew " + UUID().uuidString)
+    defer { try? files.removeItem(at: bin) }
+    try files.createDirectory(at: bin, withIntermediateDirectories: true)
+    let brew = bin.appending(path: "brew")
+    func stub(_ script: String) throws {
+        try ("#!/bin/sh\n" + script).write(to: brew, atomically: true, encoding: .utf8)
+        try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: brew.path)
+    }
+    func install() async throws {
+        try await DatabricksCLI.installWithHomebrew(in: [bin.path])
+    }
+
+    await #expect(throws: VoiceError.self) { try await install() }
+    try stub("exit 1")
+    await #expect(throws: VoiceError.self) { try await install() }
+    try stub("exit 0")
+    await #expect(throws: VoiceError.self) { try await install() }
+    try stub("""
+    [ "$#" = 2 ] && [ "$1" = install ] && [ "$2" = databricks/tap/databricks ] || exit 1
+    [ "$HOMEBREW_NO_INSTALL_UPGRADE" = 1 ] && [ "$HOMEBREW_NO_INSTALL_CLEANUP" = 1 ] || exit 1
+    /bin/ln -s /usr/bin/true "${0%/*}/databricks"
+    """)
+    try await install()
+    #expect(DatabricksCLI.find(in: [bin.path])?.path == bin.appending(path: "databricks").path)
+    try stub("exit 1")
+    try await install()
+}
+
 @Test func rejectsCorruptArchiveBeforeWriting() async throws {
     let files = FileManager.default
     let archive = files.temporaryDirectory.appending(path: UUID().uuidString)
@@ -40,6 +70,17 @@ func officialArchivePreservesExistingBinary() async throws {
     defer { try? files.removeItem(at: bin) }
     try await DatabricksCLI.unpack(zip, to: bin)
     let cli = try #require(DatabricksCLI.find(in: [bin.path]))
+    let version = Pipe()
+    let process = Process()
+    process.executableURL = cli
+    process.arguments = ["--version"]
+    process.environment = ["PATH": "/usr/bin:/bin", "HOME": bin.path]
+    process.standardOutput = version
+    try process.run()
+    process.waitUntilExit()
+    #expect(process.terminationStatus == 0)
+    #expect(String(decoding: version.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        .contains(DatabricksCLI.version))
     let original = Data("do not overwrite".utf8)
     try original.write(to: cli)
     await #expect(throws: (any Error).self) { try await DatabricksCLI.unpack(zip, to: bin) }
