@@ -1,7 +1,20 @@
 import Foundation
 import Testing
-import VoiceCore
+@testable import VoiceCore
 import AVFoundation
+
+@Test func microphoneLabelsDistinguishDuplicatesAndTrackDefaultByID() {
+    let a = Microphone(id: "a", name: "USB")
+    let b = Microphone(id: "b", name: "USB")
+    let c = Microphone(id: "c", name: "USB（1）")
+    let choices = Microphone.choices([b, a, c], defaultID: "a")
+    #expect(choices.devices.map(\.id) == ["b", "a", "c"])
+    #expect(choices.devices.map(\.name) == ["USB（3）", "USB（2）", "USB（1）"])
+    #expect(choices.defaultName == "USB（2）")
+    #expect(Microphone.choices([a, c, b], defaultID: "a").defaultName == choices.defaultName)
+    #expect(Microphone.choices([b], defaultID: "b").defaultName == "USB")
+    #expect(Microphone.choices([b], defaultID: "a").defaultName == nil)
+}
 
 @MainActor @Test func missingMicrophoneDoesNotRecordFromDefaultDevice() {
     #expect(throws: SpeechError.microphoneUnavailable) {

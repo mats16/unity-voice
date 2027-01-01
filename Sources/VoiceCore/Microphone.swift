@@ -18,48 +18,75 @@ package struct Microphone: Identifiable, Sendable {
         }
     }
 
-    static var defaultName: String? {
-        try? AudioHardwareSystem.shared.defaultInputDevice?.name
+    static func choices(_ inputs: [Self], defaultID: String?) -> (devices: [Self], defaultName: String?) {
+        let groups = Dictionary(grouping: inputs, by: \.name)
+        var labels: [String: String] = [:]
+        var used = Set(groups.keys)
+        for (name, group) in groups where group.count > 1 {
+            var number = 0
+            for device in group.sorted(by: { $0.id < $1.id }) {
+                repeat { number += 1 } while !used.insert("\(name)（\(number)）").inserted
+                labels[device.id] = "\(name)（\(number)）"
+            }
+        }
+        let devices = inputs.map { Self(id: $0.id, name: labels[$0.id] ?? $0.name) }
+        return (devices, devices.first { $0.id == defaultID }?.name)
+    }
+
+    // Core Audio matches the C function and context on removal. Never dereference a late callback's context.
+    @MainActor private static var observers: [Int: AsyncStream<Void>.Continuation] = [:]
+    @MainActor private static var nextID = 0
+    private static let listener: AudioObjectPropertyListenerProc = { _, _, _, context in
+        let id = Int(bitPattern: context)
+        Task { @MainActor in observers[id]?.yield(()) }
+        return noErr
     }
 
     @MainActor package static func observe(_ update: ([Self], String?) -> Void) async {
         let (changes, continuation) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
-        let listener: AudioObjectPropertyListenerBlock = { _, _ in continuation.yield(()) }
-        let systemID = AudioObjectID(kAudioObjectSystemObject)
-        let addresses = [kAudioHardwarePropertyDevices, kAudioHardwarePropertyDefaultInputDevice].map {
-            AudioObjectPropertyAddress(mSelector: $0, mScope: kAudioObjectPropertyScopeGlobal, mElement: 0)
-        }
-        let properties = [kAudioDevicePropertyStreamConfiguration, kAudioDevicePropertyDeviceIsAlive,
-                          kAudioDevicePropertyIsHidden, kAudioObjectPropertyName].map {
-            AudioObjectPropertyAddress(mSelector: $0, mScope: kAudioObjectPropertyScopeWildcard, mElement: 0)
-        }
+        nextID += 1
+        let id = nextID
+        let context = UnsafeMutableRawPointer(bitPattern: id)
+        observers[id] = continuation
+        let system = AudioObjectID(kAudioObjectSystemObject)
+        let addresses = [PropertyAddress(kAudioHardwarePropertyDevices),
+                         PropertyAddress(kAudioHardwarePropertyDefaultInputDevice)]
+        let properties = [PropertyAddress(kAudioDevicePropertyStreamConfiguration, scope: kAudioObjectPropertyScopeInput),
+                          PropertyAddress(kAudioDevicePropertyDeviceIsAlive), PropertyAddress(kAudioDevicePropertyIsHidden),
+                          PropertyAddress(kAudioObjectPropertyName)]
         var observed = Set<AudioObjectID>()
-        func observeDevices(_ ids: Set<AudioObjectID>) {
-            for id in observed.subtracting(ids) {
-                for var property in properties {
-                    AudioObjectRemovePropertyListenerBlock(id, &property, .main, listener)
+        func remove(_ object: AudioObjectID, _ addresses: [AudioObjectPropertyAddress]) {
+            for var address in addresses {
+                let status = AudioObjectRemovePropertyListener(object, &address, listener, context)
+                if status != noErr && status != kAudioHardwareBadObjectError {
+                    NSLog("Core Audio listener removal failed (%d)", status)
                 }
             }
-            for id in ids.subtracting(observed) {
+        }
+        func observeDevices(_ ids: Set<AudioObjectID>) {
+            for device in observed.subtracting(ids) {
+                remove(device, properties)
+            }
+            for device in ids.subtracting(observed) {
                 for var property in properties {
-                    AudioObjectAddPropertyListenerBlock(id, &property, .main, listener)
+                    AudioObjectAddPropertyListener(device, &property, listener, context)
                 }
             }
             observed = ids
         }
         for var address in addresses {
-            AudioObjectAddPropertyListenerBlock(systemID, &address, .main, listener)
+            AudioObjectAddPropertyListener(system, &address, listener, context)
         }
         defer {
+            observers[id] = nil
             observeDevices([])
-            for var address in addresses {
-                AudioObjectRemovePropertyListenerBlock(systemID, &address, .main, listener)
-            }
+            remove(system, addresses)
         }
         continuation.yield(())
         for await _ in changes {
             observeDevices(Set(devices.map(\.id)))
-            update(available, defaultName)
+            let inputs = choices(available, defaultID: try? AudioHardwareSystem.shared.defaultInputDevice?.uid)
+            update(inputs.devices, inputs.defaultName)
         }
     }
 }

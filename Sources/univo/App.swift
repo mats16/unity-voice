@@ -686,6 +686,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
     }
 
     func toggleRecording(_ mode: Mode) {
+        if case .preparing = phase { cancel(); return }
         if recording { stopRecording(); return }
         guard canStartRecording(mode) else { return }
         if provider == .databricks && DatabricksCLI.executable == nil { cliState = .missing }
