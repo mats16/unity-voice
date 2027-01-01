@@ -521,6 +521,47 @@ struct AppPreferenceTests {
     }
 
     @Test(.enabled(if: ProcessInfo.processInfo.environment["VOICE_UI_DIR"] != nil))
+    func renderScreensChoiceMenu() async throws {
+        _ = NSApplication.shared
+        let dir = try #require(ProcessInfo.processInfo.environment["VOICE_UI_DIR"])
+        var selected = "内蔵マイク"
+        let choices = (1...9).map { "会議室 \($0)" } + [selected, "未接続", "ヘッドセット"]
+        let picker = ChoiceMenu(title: "使用するマイク", selection: Binding(get: { selected }, set: { selected = $0 }),
+                                options: choices.map { ($0, $0) }, unavailable: "未接続")
+        let window = NSWindow(contentViewController: NSHostingController(rootView: picker.padding(40)))
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.center()
+        window.makeKeyAndOrderFront(nil)
+        try await Task.sleep(for: .milliseconds(300))
+        let view = try #require(window.contentView)
+        let point = NSPoint(x: view.bounds.midX, y: view.bounds.midY)
+        let existing = Set(NSApp.windows)
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            let event = try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+            window.sendEvent(event)
+        }
+        try await Task.sleep(for: .milliseconds(500))
+        let popup = try #require(NSApp.windows.first { !existing.contains($0) && $0.isVisible })
+        let content = try #require(popup.contentView)
+        let bitmap = try #require(content.bitmapImageRepForCachingDisplay(in: content.bounds))
+        content.cacheDisplay(in: content.bounds, to: bitmap)
+        let data = try #require(bitmap.representation(using: .png, properties: [:]))
+        try data.write(to: URL(filePath: dir).appending(path: "choice-menu.png"))
+        for (code, key) in [(125, "\u{f701}"), (36, "\r")] {
+            let event = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: code == 125 ? [.function, .numericPad] : [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: popup.windowNumber,
+                context: nil, characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: UInt16(code)))
+            popup.sendEvent(event)
+            try await Task.sleep(for: .milliseconds(200))
+            if code == 125 { #expect(selected == "内蔵マイク") }
+        }
+        #expect(selected == "ヘッドセット")
+    }
+
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["VOICE_UI_DIR"] != nil))
     func renderScreens() async throws {
         #expect(univo.App.Provider.chatGPT.logo?.isValid == true)
         #expect(univo.App.Provider.databricks.logo?.isValid == true)
@@ -668,6 +709,11 @@ struct AppPreferenceTests {
             HistoryItem(mode: .dictate, raw: "明日の打ち合わせは、4時からお願いします。", output: nil)
         ]
         try await snapshot("history")
+        window.appearance = NSAppearance(named: .darkAqua)
+        try await snapshot("history-dark")
+        app.pane = .general
+        try await snapshot("settings-dark")
+        window.appearance = NSAppearance(named: .aqua)
         app.pane = .dictionary
         app.dictionary = [:]
         try await snapshot("dictionary-empty")

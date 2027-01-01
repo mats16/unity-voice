@@ -113,19 +113,11 @@ struct HistoryView: View {
 
     var body: some View {
         SettingRow("履歴を保持", "この Mac のメモリにのみ保持し、univo の終了時に消去します。") {
-            Picker("履歴を保持", selection: $app.keepHistory) {
-                Text("直前の1件").tag(false)
-                Text("直近20件").tag(true)
-            }.labelsHidden().frame(width: 140)
+            ChoiceMenu(title: "履歴を保持", selection: $app.keepHistory,
+                       options: [(false, "直前の1件"), (true, "直近20件")], width: 152)
         }.padding(16).background(.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 14))
-        HStack {
-            Picker("種類", selection: filter.projectedValue) {
-                Text("すべて").tag(nil as Mode?)
-                ForEach(Mode.allCases, id: \.self) { mode in Text(mode.title).tag(Optional(mode)) }
-            }.labelsHidden().pickerStyle(.segmented).fixedSize()
-                .onChange(of: app.history.first?.id) { filter.wrappedValue = nil }
-            Spacer()
-        }
+        HistoryTabs(selection: filter.projectedValue)
+            .onChange(of: app.history.first?.id) { filter.wrappedValue = nil }
         let items = app.history.filter { filter.wrappedValue == nil || filter.wrappedValue == $0.mode }
         if items.isEmpty {
             ContentUnavailableView("履歴はありません", systemImage: "clock.arrow.circlepath",
@@ -137,6 +129,49 @@ struct HistoryView: View {
                     if item.id != items.last?.id { Divider() }
                 }
             }.padding(.horizontal, 16).overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(.primary.opacity(0.1)))
+        }
+    }
+}
+
+private struct HistoryTabs: View {
+    @Binding var selection: Mode?
+    @Environment(\.colorScheme) private var colorScheme
+    @FocusState private var focused: Int?
+    private let hovered = State<Int?>(initialValue: nil)
+    private let modes: [Mode?] = [nil] + Mode.allCases.map(Optional.some)
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(modes.indices, id: \.self) { index in
+                let mode = modes[index]
+                let selected = mode == selection
+                Button { selection = mode } label: {
+                    Text(mode?.title ?? "すべて")
+                        .font(.system(size: 13, weight: selected ? .semibold : .medium))
+                        .foregroundStyle(selected || hovered.wrappedValue == index ? .primary : .secondary)
+                        .padding(.horizontal, 14).frame(height: 32)
+                        .background {
+                            if selected {
+                                Capsule().fill(colorScheme == .dark ? Color.white.opacity(0.16) : .white)
+                                    .shadow(color: .black.opacity(0.08), radius: 2, y: 1)
+                            }
+                        }
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain).focused($focused, equals: index)
+                .onHover { hovered.wrappedValue = $0 ? index : nil }
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
+        .padding(4).background(.primary.opacity(0.055), in: Capsule())
+        .accessibilityElement(children: .contain).accessibilityLabel("履歴の種類")
+        .onMoveCommand { direction in
+            guard direction == .left || direction == .right, let focused else { return }
+            let next = focused + (direction == .left ? -1 : 1)
+            if modes.indices.contains(next) {
+                self.focused = next
+                selection = modes[next]
+            }
         }
     }
 }

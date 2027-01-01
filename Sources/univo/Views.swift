@@ -156,25 +156,22 @@ struct SettingsView: View {
                 if app.provider == .databricks {
                     SettingRow("モデル", "Unity Gateway のサービス名を入力します。") {
                         TextField("system.ai.…", text: $app.databricksModel)
-                            .textFieldStyle(.roundedBorder).frame(width: 246).accessibilityLabel("モデル")
+                            .textFieldStyle(.plain).padding(.horizontal, 12).frame(width: 246, height: 40)
+                            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.primary.opacity(0.14)))
+                            .accessibilityLabel("モデル")
                     }
                 } else if let session = app.chatGPT {
                     SettingRow("モデル", "ChatGPT プランで利用できるモデルです。") {
-                        let model = session.models.first { $0.slug == app.chatGPTModel }
-                        ChoiceMenu(title: "モデル", value: model?.display_name ?? app.chatGPTModel, selection: $app.chatGPTModel) {
-                            ForEach(session.models, id: \.slug) { model in Text(model.display_name).tag(model.slug) }
-                        }
+                        ChoiceMenu(title: "モデル", selection: $app.chatGPTModel,
+                                   options: session.models.map { ($0.slug, $0.display_name) })
                     }
                 } else {
                     Button("アカウントを開いて ChatGPT にログイン") { app.pane = .account; app.message = "" }
                 }
                 let effort = app.provider == .chatGPT ? $app.chatGPTEffort : $app.databricksEffort
                 SettingRow("推論の強さ", "モデルが対応する effort を選んでください。") {
-                    ChoiceMenu(title: "推論の強さ", value: effort.wrappedValue.isEmpty ? "指定なし" : effort.wrappedValue,
-                               selection: effort) {
-                        Text("指定なし").tag("")
-                        ForEach(["none", "minimal", "low", "medium", "high"], id: \.self) { Text($0).tag($0) }
-                    }
+                    ChoiceMenu(title: "推論の強さ", selection: effort,
+                               options: [("", "指定なし")] + ["none", "minimal", "low", "medium", "high"].map { ($0, $0) })
                 }
             } else if let provider = app.configuredProvider {
                 Text(provider.model).font(.body.monospaced()).textSelection(.enabled)
@@ -238,27 +235,98 @@ struct PermissionsView: View {
     }
 }
 
-private struct ChoiceMenu<Options: View>: View {
+struct ChoiceMenu<Value: Hashable>: View {
     let title: String
-    let value: String
-    @Binding var selection: String
-    @ViewBuilder let options: () -> Options
+    @Binding var selection: Value
+    let options: [(id: Value, name: String)]
+    var width: CGFloat = 246
+    var keycap = false
+    var unavailable: Value?
+    var displayName: String?
+
+    private let open = State(initialValue: false)
+    private let hovered = State(initialValue: false)
+    private let highlighted = State<Value?>(initialValue: nil)
+    @FocusState private var listFocused: Bool
 
     var body: some View {
-        Menu {
-            Picker(title, selection: $selection, content: options).pickerStyle(.inline).labelsHidden()
-        } label: {
-            HStack {
-                Text(value).lineLimit(1).truncationMode(.middle)
-                Spacer(minLength: 4)
-                Image(systemName: "chevron.down").font(.caption).foregroundStyle(.secondary)
+        let label = displayName ?? options.first { $0.id == selection }?.name ?? String(describing: selection)
+        let shape = RoundedRectangle(cornerRadius: 10)
+        Button { open.wrappedValue.toggle() } label: {
+            HStack(spacing: 8) {
+                if keycap { Keycaps(keys: [label]) }
+                else { Text(label).lineLimit(1).truncationMode(.middle) }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.down").font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.secondary).rotationEffect(.degrees(open.wrappedValue ? 180 : 0))
             }
-            .padding(.horizontal, 12).frame(width: 246, height: 40)
-            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.primary.opacity(0.16)))
-            .contentShape(Rectangle())
+            .padding(.leading, keycap ? 7 : 12).padding(.trailing, 13).frame(width: width, height: 40)
+            .background(Color(nsColor: .textBackgroundColor), in: shape)
+            .overlay(shape.fill(.primary.opacity(hovered.wrappedValue ? 0.035 : 0)))
+            .overlay(shape.strokeBorder(.primary.opacity(open.wrappedValue ? 0.45 : 0.14)))
+            .contentShape(shape)
         }
-        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
-        .accessibilityLabel(title).accessibilityValue(value).help(value)
+        .buttonStyle(.plain)
+        .onHover { hovered.wrappedValue = $0 }
+        .accessibilityLabel(title).accessibilityValue(label).help(label)
+        .disabled(options.isEmpty)
+        .popover(isPresented: open.projectedValue) {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(spacing: 0) {
+                        ForEach(options, id: \.id) { option in
+                            let selected = selection == option.id
+                            Button { choose(option.id) } label: {
+                                HStack(spacing: 8) {
+                                    Text(option.name).lineLimit(1).truncationMode(.middle)
+                                    Spacer(minLength: 0)
+                                    if selected { Image(systemName: "checkmark").fontWeight(.semibold) }
+                                }
+                                .padding(.horizontal, 10).frame(height: 36)
+                                .background(.primary.opacity(highlighted.wrappedValue == option.id ? 0.09 : selected ? 0.045 : 0),
+                                            in: RoundedRectangle(cornerRadius: 8))
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain).disabled(option.id == unavailable)
+                            .focusable(false)
+                            .onHover { if $0 && option.id != unavailable { highlighted.wrappedValue = option.id } }
+                            .accessibilityAddTraits(selected ? .isSelected : []).help(option.name)
+                        }
+                    }
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(width: width, height: CGFloat(min(9, options.count)) * 36).padding(6)
+                .focusable(true, interactions: .edit).focusEffectDisabled().focused($listFocused)
+                .onAppear {
+                    listFocused = true
+                    highlighted.wrappedValue = options.first { $0.id == selection && $0.id != unavailable }?.id
+                        ?? options.first { $0.id != unavailable }?.id
+                    if let id = highlighted.wrappedValue { proxy.scrollTo(id, anchor: .center) }
+                }
+                .onKeyPress(keys: [.upArrow, .downArrow, .return, .space]) { key in
+                    guard let id = highlighted.wrappedValue else { return .ignored }
+                    if key.key == .return || key.key == .space {
+                        choose(id)
+                        return .handled
+                    }
+                    let ids = options.map(\.id).filter { $0 != unavailable }
+                    guard let index = ids.firstIndex(of: id) else { return .ignored }
+                    let next = index + (key.key == .upArrow ? -1 : 1)
+                    if ids.indices.contains(next) {
+                        highlighted.wrappedValue = ids[next]
+                        proxy.scrollTo(ids[next])
+                    }
+                    return .handled
+                }
+                .onExitCommand { open.wrappedValue = false }
+            }
+        }
+    }
+
+    private func choose(_ value: Value) {
+        guard value != unavailable, options.contains(where: { $0.id == value }) else { return }
+        selection = value
+        open.wrappedValue = false
     }
 }
 
@@ -279,12 +347,10 @@ private struct MicrophonePicker: View {
             "univo だけでこのマイクを使います。"
         }
         SettingRow("使用するマイク", note) {
-            ChoiceMenu(title: "使用するマイク", value: selection.isEmpty ? system : selected?.name ?? "未接続",
-                       selection: $selection) {
-                Text(defaultName.map { "\(system)（\($0)）" } ?? system).tag("")
-                if missing { Text("未接続").tag(selection).disabled(true) }
-                ForEach(devices) { device in Text(device.name).tag(device.id) }
-            }
+            let choices = [("", defaultName.map { "\(system)（\($0)）" } ?? system)]
+                + (missing ? [(selection, "未接続")] : []) + devices.map { ($0.id, $0.name) }
+            ChoiceMenu(title: "使用するマイク", selection: $selection, options: choices,
+                       unavailable: missing ? selection : nil, displayName: selection.isEmpty ? system : selected?.name)
         }
         .task {
             await Microphone.observe { inputs.wrappedValue = ($0, $1) }
@@ -301,9 +367,7 @@ struct LanguagePicker: View {
     static func name(_ id: String) -> String { Locale(identifier: "ja").localizedString(forIdentifier: id) ?? id }
 
     var body: some View {
-        ChoiceMenu(title: title, value: Self.name(selection), selection: $selection) {
-            ForEach(languages, id: \.self) { id in Text(Self.name(id)).tag(id) }
-        }
+        ChoiceMenu(title: title, selection: $selection, options: languages.map { ($0, Self.name($0)) })
     }
 }
 
@@ -311,48 +375,18 @@ struct ShortcutPicker: View {
     let app: App
     let mode: Mode
 
-    private let choosing = State(initialValue: false)
-
     var body: some View {
         if mode == .dictate {
-            Button { choosing.wrappedValue = true } label: { field }
-            .buttonStyle(.plain)
-            .popover(isPresented: choosing.projectedValue) {
-                VStack(alignment: .leading, spacing: 4) {
-                    ForEach(ShortcutStyle.allCases, id: \.self) { style in
-                        Button {
-                            app.setShortcutStyle(style)
-                            choosing.wrappedValue = false
-                        } label: {
-                            HStack {
-                                Image(systemName: "checkmark").opacity(style == app.shortcutStyle ? 1 : 0)
-                                Text(style.title)
-                                Spacer()
-                            }.padding(6).contentShape(Rectangle())
-                        }.buttonStyle(.plain)
-                    }
-                }.padding(8).frame(width: 160)
-            }
-            .disabled(app.busy)
-            .help("音声入力キーを変更すると、翻訳キーも切り替わります。")
-            .accessibilityLabel("音声入力キー " + app.shortcutStyle.title)
+            ChoiceMenu(title: "音声入力キー", selection: Binding(get: { app.shortcutStyle }, set: app.setShortcutStyle),
+                       options: ShortcutStyle.allCases.map { ($0, $0.title) }, keycap: true)
+                .disabled(app.busy)
+                .help("音声入力キーを変更すると、翻訳キーも切り替わります。")
         } else {
-            field.accessibilityElement(children: .combine)
+            HStack(spacing: 5) { Keycaps(keys: app.shortcutStyle.keys(for: mode)) }
+                .padding(.horizontal, 7).frame(width: 246, height: 40, alignment: .leading)
+                .background(.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 10))
+                .accessibilityElement(children: .combine)
         }
-    }
-
-    private var field: some View {
-        HStack(spacing: 5) {
-            Keycaps(keys: app.shortcutStyle.keys(for: mode))
-            Spacer(minLength: 0)
-            if mode == .dictate {
-                Image(systemName: "chevron.down").font(.caption).foregroundStyle(.secondary).padding(.trailing, 6)
-            }
-        }
-        .padding(.horizontal, 7).frame(width: 246, height: 40)
-        .background(.primary.opacity(mode == .translate ? 0.04 : 0), in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.primary.opacity(mode == .dictate ? 0.16 : 0)))
-        .contentShape(Rectangle())
     }
 }
 
