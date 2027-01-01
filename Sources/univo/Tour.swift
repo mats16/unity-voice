@@ -159,7 +159,7 @@ struct TourView: View {
             if !app.message.isEmpty { notice }
             if app.configured {
                 Button { app.tour = .access } label: {
-                    Text(app.provider == .chatGPT ? "続ける" : "このプロファイルで続ける").frame(maxWidth: .infinity)
+                    Text(app.provider.labels.continueTitle).frame(maxWidth: .infinity)
                 }.buttonStyle(ContinueButton()).disabled(app.loginBusy)
             }
             Text(app.privacyNote)
@@ -191,7 +191,7 @@ struct TourView: View {
                     Button("アクセシビリティを許可") { app.allowAccessibility() }
                 } else if app.modifierState == .unavailable {
                     Text("キーを検出できません。univo を開き直してください。").foregroundStyle(.orange)
-                } else if app.checked {
+                } else if app.shortcutVerified {
                     Label("キーを確認できました", systemImage: "checkmark.circle.fill").foregroundStyle(.blue)
                 } else if app.shortcutStyle == .capsLock {
                     Text("Caps Lock はランプが切り替わるまで押してください。").foregroundStyle(.secondary)
@@ -212,7 +212,7 @@ struct TourView: View {
                     Text(step.sample(language: app.language)).font(.system(size: 16, weight: .medium)).lineSpacing(6)
                         .padding(18).frame(maxWidth: .infinity, alignment: .leading)
                         .background(.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 14))
-                    Text("練習でも文字起こしを \(app.service) に送り、\(app.provider == .chatGPT ? "ChatGPT の利用枠を使います" : "推論料金がかかります")。結果はこの画面だけに表示します。")
+                    Text("練習でも文字起こしを \(app.provider.labels.service) に送り、\(app.provider.labels.practiceCost)。結果はこの画面だけに表示します。")
                         .font(.callout).foregroundStyle(.secondary).lineSpacing(3)
                 }
             default: EmptyView()
@@ -221,12 +221,12 @@ struct TourView: View {
             Spacer(minLength: 0)
             HStack {
                 if let mode = step.mode {
-                    Button { app.toggle(mode) } label: {
+                    Button { app.toggleRecording(mode) } label: {
                         Label(app.recording ? "録音を停止" : "録音して試す", systemImage: app.recording ? "stop.fill" : "mic")
                     }.controlSize(.large).disabled(app.busy && !app.recording)
                 }
                 Spacer()
-                Button((step == .keys && !app.checked) || (step.mode != nil && app.practiceText.isEmpty)
+                Button((step == .keys && !app.shortcutVerified) || (step.mode != nil && app.practiceText.isEmpty)
                        ? "スキップ" : "続ける") {
                     app.tour = TourStep(rawValue: step.rawValue + 1)
                 }.buttonStyle(ContinueButton()).disabled(app.busy)
@@ -237,7 +237,7 @@ struct TourView: View {
     private var notice: some View {
         ScrollView {
             Text(app.message).foregroundStyle(.secondary).textSelection(.enabled)
-            if app.showUsage { usageLink }
+            if app.showUsage { chatGPTUsageLink }
         }.frame(maxHeight: app.showUsage ? 70 : 46)
     }
 
@@ -251,7 +251,7 @@ struct TourView: View {
                         }
                     }
                 }
-                HStack(spacing: 6) { Keycaps(keys: app.shortcutStyle.keys(for: .dictate), active: app.checked) }
+                HStack(spacing: 6) { Keycaps(keys: app.shortcutStyle.keys(for: .dictate), active: app.shortcutVerified) }
                     .scaleEffect(1.24).padding(.vertical, 8)
             }.padding(18).frame(width: 362)
             .background(.white, in: RoundedRectangle(cornerRadius: 20))
@@ -276,7 +276,7 @@ struct TourView: View {
                 }
                 ScrollView {
                     if app.busy {
-                        Label(app.status, systemImage: "waveform").foregroundStyle(.blue)
+                        Label(app.phase.status, systemImage: "waveform").foregroundStyle(.blue)
                     } else {
                         Text(app.practiceText.isEmpty ? "ここに練習の結果が表示されます" : app.practiceText)
                             .textSelection(.enabled).lineSpacing(4).foregroundStyle(app.practiceText.isEmpty ? .secondary : .primary)

@@ -68,4 +68,61 @@ public enum DatabricksCLI {
         // A hard link publishes the complete binary only if the destination is still free.
         try files.linkItem(at: binary, to: directory.appending(path: "databricks"))
     }
+
+    static func run(_ arguments: [String], body: Data? = nil, host: String? = nil, seconds: Double = 25) async throws -> Data {
+        let process = Process()
+        guard let executable = executable else {
+            throw VoiceError("Databricks CLI が見つかりません。設定画面でインストールしてください。")
+        }
+        process.executableURL = executable
+        process.environment = ProcessInfo.processInfo.environment.filter {
+            !$0.key.hasPrefix("DATABRICKS_") || $0.key == "DATABRICKS_CONFIG_FILE"
+        }
+        if let host { process.environment?["DATABRICKS_HOST"] = host }
+        process.arguments = arguments + ["-o", "json"]
+        let output = Pipe()
+        let input = Pipe()
+        process.standardOutput = output
+        process.standardError = FileHandle.nullDevice
+        process.standardInput = input
+        let exited = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in exited.signal() }
+        try Task.checkCancellation()
+        try process.run()
+        DispatchQueue.global().asyncAfter(deadline: .now() + seconds) {
+            if process.isRunning { process.terminate() }
+        }
+        return try await withTaskCancellationHandler {
+            try Task.checkCancellation()
+            return try await withCheckedThrowingContinuation { continuation in
+                DispatchQueue.global(qos: .userInitiated).async {
+                    do {
+                        defer { if process.isRunning { process.terminate() } }
+                        if let body {
+                            let writer = input.fileHandleForWriting
+                            _ = fcntl(writer.fileDescriptor, F_SETNOSIGPIPE, 1)
+                            try writer.write(contentsOf: body)
+                        }
+                        try input.fileHandleForWriting.close()
+                        let data = try output.fileHandleForReading.readToEnd() ?? Data()
+                        guard exited.wait(timeout: .now() + 2) == .success, process.terminationStatus == 0 else {
+                            if arguments.starts(with: ["auth", "token"]) {
+                                throw VoiceError("Databricks の認証情報を取得できません。接続を確認してログインし直してください。")
+                            }
+                            if arguments.starts(with: ["auth", "login"]) {
+                                throw VoiceError("ログインが完了しませんでした。URL とブラウザの認証を確認してください。")
+                            }
+                            if arguments.starts(with: ["auth", "profiles"]) {
+                                throw VoiceError("プロファイルを読み込めません。Databricks の設定ファイルを確認してください。")
+                            }
+                            throw VoiceError("Databricks に接続できません。ログイン、モデル、effort と実行権限を確認してください。")
+                        }
+                        continuation.resume(returning: data)
+                    } catch { continuation.resume(throwing: error) }
+                }
+            }
+        } onCancel: {
+            if process.isRunning { process.terminate() }
+        }
+    }
 }

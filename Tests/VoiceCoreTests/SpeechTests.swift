@@ -31,12 +31,13 @@ func formattedSpeech() async throws {
     let env = ProcessInfo.processInfo.environment
     let profile = try #require(env["VOICE_TEST_PROFILE"])
     let path = try #require(env["VOICE_TEST_AUDIO"])
-    let gateway = Gateway(profile: profile, model: Gateway.recommendedModel, effort: Gateway.recommendedEffort)
+    let provider = DatabricksProvider(profile: profile, model: DatabricksProvider.recommendedModel, effort: DatabricksProvider.recommendedEffort)
+    let formatter = TranscriptFormatter()
     for _ in 0..<5 {
         let start = DispatchTime.now().uptimeNanoseconds
         let text = try await Transcriber.transcribe(URL(filePath: path))
         let recognized = DispatchTime.now().uptimeNanoseconds
-        let output = try await gateway.format(text)
+        let output = try await formatter.format(text, using: provider)
         let finished = DispatchTime.now().uptimeNanoseconds
         print("Speech \((recognized - start) / 1_000_000) ms + Gateway \((finished - recognized) / 1_000_000) ms = \((finished - start) / 1_000_000) ms | \(text) → \(output.text)")
         #expect(output.text.contains("明日"))
@@ -59,9 +60,9 @@ func englishAudio() async throws {
 @Test(.enabled(if: ProcessInfo.processInfo.environment["VOICE_TRANSLATION_PROFILE"] != nil))
 func translateCorrectedQuestion() async throws {
     let profile = try #require(ProcessInfo.processInfo.environment["VOICE_TRANSLATION_PROFILE"])
-    let gateway = Gateway(profile: profile, model: Gateway.recommendedModel, effort: Gateway.recommendedEffort,
-                          target: Locale(identifier: "en_US"))
-    let result = try await gateway.format("来週の火曜、じゃなくて、水曜の午後は空いていますか？")
+    let provider = DatabricksProvider(profile: profile, model: DatabricksProvider.recommendedModel, effort: DatabricksProvider.recommendedEffort)
+    let formatter = TranscriptFormatter(target: Locale(identifier: "en_US"))
+    let result = try await formatter.format("来週の火曜、じゃなくて、水曜の午後は空いていますか？", using: provider)
     print(result.text)
     #expect(result.text.contains("Wednesday"))
     #expect(!result.text.contains("Tuesday"))
