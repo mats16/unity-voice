@@ -19,8 +19,14 @@ if CommandLine.arguments.last == "web" {
 } else {
     let editor = NSTextView(frame: frame)
     window.contentView = editor
-    editor.string = "aBCd"
-    editor.setSelectedRange(NSRange(location: 1, length: 2))
+    if CommandLine.arguments.last == "context" {
+        editor.font = .systemFont(ofSize: 26)
+        editor.string = "useTaskStore\n佐藤さん"
+        editor.setSelectedRange(NSRange(location: 0, length: 0))
+    } else {
+        editor.string = "aBCd"
+        editor.setSelectedRange(NSRange(location: 1, length: 2))
+    }
     window.makeFirstResponder(editor)
 }
 window.makeKeyAndOrderFront(nil)

@@ -23,18 +23,21 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
     private var safeToUpdate: Bool { !busy && !loginBusy && cliState != .installing }
     private var canCheckForUpdates: Bool { safeToUpdate && updates.updater.canCheckForUpdates }
 
-    enum Pane: String, CaseIterable {
-        case general = "設定", account = "アカウント", result = "直前の結果", advanced = "詳細設定"
+    enum Pane: String {
+        case home = "ホーム", history = "履歴", dictionary = "辞書"
+        case general = "設定", account = "アカウント", advanced = "開発者設定"
         var icon: String {
             switch self {
             case .general: "gearshape"
             case .account: "person.crop.circle"
-            case .result: "doc.on.doc"
+            case .home: "house"
+            case .history: "clock.arrow.circlepath"
+            case .dictionary: "book.closed"
             case .advanced: "slider.horizontal.3"
             }
         }
     }
-    var pane = Pane.general
+    var pane = Pane.home
     var tour: TourStep? {
         didSet { message = ""; practiceText = ""; updateMenu() }
     }
@@ -74,6 +77,15 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
     var chatGPT: ChatGPTSession?
     var chatGPTClients = ChatGPTSession.registeredClients()
     var chatGPTNeedsLogout = false
+    var customChatGPT = UserDefaults.standard.bool(forKey: "customChatGPT") {
+        didSet { UserDefaults.standard.set(customChatGPT, forKey: "customChatGPT") }
+    }
+    var customDatabricks = UserDefaults.standard.bool(forKey: "customDatabricks") {
+        didSet { UserDefaults.standard.set(customDatabricks, forKey: "customDatabricks") }
+    }
+    var chatGPTEffort = UserDefaults.standard.string(forKey: "chatGPTEffort") ?? "" {
+        didSet { UserDefaults.standard.set(chatGPTEffort, forKey: "chatGPTEffort") }
+    }
     var chatGPTModel = UserDefaults.standard.string(forKey: "chatGPTModel") ?? "" {
         didSet { UserDefaults.standard.set(chatGPTModel, forKey: "chatGPTModel") }
     }
@@ -90,7 +102,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
     var configured: Bool { configuredProvider != nil }
     var privacyNote: String {
         let destination = configured ? provider.labels.service : "選択したサービス"
-        return "音声はこの Mac で文字に変換します。\n文字起こしと整文・翻訳の指示だけを \(destination) に送ります。"
+        let data = deepContext ? "文字起こし、整文・翻訳の指示、入力先の画面から抽出した候補語" : "文字起こしと整文・翻訳の指示だけ"
+        return "音声はこの Mac で文字に変換します。\n\(data)を \(destination) に送ります。"
     }
     enum CLIState { case checking, missing, installing, ready }
     var cliState = CLIState.checking
@@ -131,15 +144,26 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
         didSet { if message.isEmpty { showUsage = false } }
     }
     var loginBusy = false
-    var latest = ""
-    var raw = ""
+    var history: [HistoryItem] = []
+    var keepHistory = UserDefaults.standard.bool(forKey: "keepHistory") {
+        didSet {
+            UserDefaults.standard.set(keepHistory, forKey: "keepHistory")
+            if !keepHistory { history = Array(history.prefix(1)) }
+        }
+    }
+    var dictionary = UserDefaults.standard.dictionary(forKey: "dictionary") as? [String: String] ?? [:] {
+        didSet { UserDefaults.standard.set(dictionary, forKey: "dictionary") }
+    }
+    var deepContext = UserDefaults.standard.bool(forKey: "deepContext") {
+        didSet { UserDefaults.standard.set(deepContext, forKey: "deepContext") }
+    }
+    var screenAllowed = false
     var trusted = AXIsProcessTrusted()
     var microphone = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
     var microphoneID = UserDefaults.standard.string(forKey: "microphoneID") ?? "" {
         didSet { UserDefaults.standard.set(microphoneID, forKey: "microphoneID") }
     }
     private var inputDevice: String? { microphoneID.isEmpty ? nil : microphoneID }
-    var resultTitle = "音声入力"
     private var work: Task<Void, Never>?
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private var updateRelaunchPending = false
@@ -179,6 +203,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
     }()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        screenAllowed = deepContext && CGPreflightScreenCaptureAccess()
         let edit = NSMenu(title: "編集")
         for (title, action, key) in [("カット", #selector(NSText.cut(_:)), "x"),
                                      ("コピー", #selector(NSText.copy(_:)), "c"),
@@ -193,7 +218,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
         let menu = NSMenu()
         menu.autoenablesItems = false
         for entry in [start, translateItem, discard, .separator(),
-                      NSMenuItem(title: "直前の結果を表示", action: #selector(showResult), keyEquivalent: ""), copy, .separator(),
+                      NSMenuItem(title: "ホームを開く", action: #selector(openHome), keyEquivalent: ""),
+                      NSMenuItem(title: "履歴を表示", action: #selector(showResult), keyEquivalent: ""), copy, .separator(),
                       NSMenuItem(title: "設定…", action: #selector(openSettings), keyEquivalent: ","),
                       NSMenuItem(title: "セットアップツアー…", action: #selector(startTour), keyEquivalent: ""), checkUpdates,
                       .separator(), NSMenuItem(title: "終了", action: #selector(quit), keyEquivalent: "q")] {
@@ -226,6 +252,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
+        screenAllowed = deepContext && CGPreflightScreenCaptureAccess()
         microphone = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
         if !busy { configureShortcuts() }
         else { trusted = AXIsProcessTrusted() }
@@ -314,7 +341,11 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
     private func connect(_ session: ChatGPTSession) {
         activate(.chatGPT)
         chatGPT = session
-        if !session.models.contains(where: { $0.slug == chatGPTModel }) { chatGPTModel = session.models[0].slug }
+        if !session.models.contains(where: { $0.slug == chatGPTModel }) {
+            let defaults = ChatGPTProvider.defaults(for: session)
+            chatGPTModel = defaults.model
+            chatGPTEffort = defaults.effort
+        }
         confirmPlan = !UserDefaults.standard.bool(forKey: "chatGPTPlanConfirmed")
     }
 
@@ -542,7 +573,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
             }
         }
         discard.isHidden = !phase.canCancel
-        copy.isEnabled = !latest.isEmpty
+        copy.isEnabled = !history.isEmpty
         if busy {
             hud.setContentSize(RecordingView.size(for: phase.target))
             if let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main {
@@ -552,8 +583,9 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
         } else { hud.orderOut(nil) }
     }
 
+    @objc func openHome() { open(.home) }
     @objc func openSettings() { open(.general) }
-    @objc func showResult() { open(.result) }
+    @objc func showResult() { open(.history) }
 
     private func selectPane(_ page: Pane) {
         if let tour, tour.mode != nil { pausedPractice = (tour, practiceText) }
@@ -583,7 +615,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
         guard !busy, !loginBusy else { return }
         UserDefaults.standard.set(true, forKey: "tourCompleted")
         tour = nil
-        open(configured ? .general : .account)
+        open(configured ? .home : .account)
     }
     func windowWillClose(_ notification: Notification) {
         cancelSignIn()
@@ -599,7 +631,9 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
         settings.makeKeyAndOrderFront(nil)
     }
 
-    @objc func copyLatest() { copyText(latest) }
+    @objc func copyLatest() {
+        if let latest = history.first { copyText(latest.text) }
+    }
     func copyText(_ text: String) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
@@ -646,6 +680,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
     func applicationWillTerminate(_ notification: Notification) { cancelSignIn(); cancel() }
     @objc func cancel() {
         guard phase.canCancel else { return }
+        phase.run?.context?.cancel()
         switch phase {
         case let .preparing(_, clip?), let .recording(_, clip, _), let .recognizing(_, clip): clip.discard()
         default: break
@@ -674,7 +709,11 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
         let formatter = TranscriptFormatter(locale: Locale(identifier: language), target: target)
         let delivery: RecordingRun.Delivery = activeTour == nil
             ? .external(Destination.capture()) : .practice(PracticeDestination(settings))
-        return RecordingRun(provider: provider, formatter: formatter, delivery: delivery)
+        var run = RecordingRun(provider: provider, formatter: formatter, delivery: delivery, dictionary: dictionary)
+        if deepContext && screenAllowed, case let .external(target?) = delivery, target.selection.units.isEmpty {
+            run.context = ScreenContext()
+        }
+        return run
     }
 
     @objc func togglePracticeRecording() {
@@ -721,6 +760,9 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
                     try await Self.waitForMicrophone { clip.isRunning }
                 }
                 phase = .recording(run, clip, Date())
+                if case let .external(target?) = run.delivery {
+                    run.context?.start { await target.visibleLines() }
+                }
                 try await Task.sleep(for: .seconds(180))
                 stopRecording()
             } catch { if !Task.isCancelled { fail(error) } }
@@ -747,7 +789,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
                 try Task.checkCancellation()
                 phase = .formatting(run)
                 let result: FormattingResult
-                do { result = try await run.formatter.format(words, using: run.provider) }
+                let spellings = run.context?.finish() ?? []
+                do { result = try await run.formatter.format(words, using: run.provider, spellings: spellings) }
                 catch {
                     guard !Task.isCancelled else { return }
                     await deliver(run, words: words, output: nil)
@@ -755,7 +798,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
                 }
                 try Task.checkCancellation()
                 phase = .inserting(run)
-                await deliver(run, words: words, output: result.text)
+                let text = Spelling(dictionary: run.dictionary, terms: spellings).apply(to: result.text, spoken: words)
+                await deliver(run, words: words, output: text)
                 try Task.checkCancellation()
                 phase = .idle
             } catch { if !Task.isCancelled { fail(error) } }
@@ -770,17 +814,16 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
                 message = "入力先が変わったため、練習欄に入力しませんでした。"
             }
         case let .external(target):
-            raw = words
-            latest = output ?? words
-            resultTitle = output == nil ? "文字起こし" : run.mode.title
-            guard let output else { selectPane(.result); return }
+            history.insert(HistoryItem(mode: run.mode, raw: words, output: output), at: 0)
+            history = Array(history.prefix(keepHistory ? 20 : 1))
+            guard let output else { selectPane(.history); return }
             let insertion = await target?.insert(output) ?? .unavailable
             guard !Task.isCancelled else { return }
             if insertion == .inserted {
                 message = "入力しました。"
                 return
             }
-            selectPane(.result)
+            selectPane(.history)
             message = insertion == .unconfirmed
                 ? "入力結果を確認できません。貼り付ける前に入力欄を確認してください。"
                 : "入力先を確認できませんでした。結果をコピーして貼り付けてください。"
@@ -794,6 +837,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
     }
 
     private func fail(_ error: Error) {
+        phase.run?.context?.cancel()
         if case .formatting(let run) = phase {
             let operation = run.mode == .translate ? "翻訳" : "整文"
             switch run.delivery {

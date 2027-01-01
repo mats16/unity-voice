@@ -109,9 +109,8 @@ struct AppPreferenceTests {
         let app = univo.App()
         let saved = UserDefaults.standard.data(forKey: "workspace")
         defer { UserDefaults.standard.set(saved, forKey: "workspace") }
-        app.latest = "直前の翻訳"
+        app.history = [HistoryItem(mode: .translate, raw: "元の発話", output: "直前の翻訳")]
         app.provider = .databricks
-        app.raw = "元の発話"
         app.tour = .keys
         app.hotKeyPressed(.translate)
         #expect(!app.shortcutVerified)
@@ -161,7 +160,7 @@ struct AppPreferenceTests {
         if case .practice = external.delivery { Issue.record("背面のツアーに入力しようとしています") }
         app.tour = .done
         #expect(app.practiceText.isEmpty)
-        #expect(app.raw == "元の発話" && app.latest == "直前の翻訳")
+        #expect(app.history.first?.raw == "元の発話" && app.history.first?.text == "直前の翻訳")
         app.tour = nil
         let normal = try #require(app.makeRecordingRun(.dictate))
         #expect((normal.provider as? DatabricksProvider)?.expectedHost == workspace.host)
@@ -210,7 +209,7 @@ struct AppPreferenceTests {
         defer { app.settings.close() }
         for output in ["整文結果", nil] {
             await app.deliver(unavailable, words: "原文", output: output)
-            #expect(app.tour == nil && app.pane == .result && app.latest == (output ?? "原文"))
+            #expect(app.tour == nil && app.pane == .history && app.history.first?.text == (output ?? "原文"))
             app.startTour()
             #expect(app.tour == .list && app.practiceText == "メモ")
         }
@@ -227,6 +226,9 @@ struct AppPreferenceTests {
         let savedModel = UserDefaults.standard.string(forKey: "chatGPTModel")
         defer { UserDefaults.standard.set(savedModel, forKey: "chatGPTModel") }
         app.chatGPT = try sampleSession()
+        let custom = UserDefaults.standard.object(forKey: "customChatGPT")
+        defer { UserDefaults.standard.set(custom, forKey: "customChatGPT") }
+        app.customChatGPT = true
         app.chatGPTModel = ""
         app.toggleRecording(.dictate)
         #expect(!app.busy && app.tour == nil && app.pane == .advanced)
@@ -434,7 +436,7 @@ struct AppPreferenceTests {
         _ = NSApplication.shared
         let app = univo.App()
         let defaults = UserDefaults.standard
-        let saved = ["provider", "chatGPTModel"].map { ($0, defaults.object(forKey: $0)) }
+        let saved = ["provider", "chatGPTModel", "chatGPTEffort"].map { ($0, defaults.object(forKey: $0)) }
         defer { for (key, value) in saved { defaults.set(value, forKey: key) } }
         app.provider = .chatGPT
         app.chatGPT = try sampleSession()
@@ -449,12 +451,73 @@ struct AppPreferenceTests {
         }
     }
 
-    private func sampleSession() throws -> ChatGPTSession {
+    @Test func sessionHistoryAndDictionaryHaveSeparateLifetimes() async throws {
+        _ = NSApplication.shared
+        let defaults = UserDefaults.standard
+        let saved = ["keepHistory", "dictionary", "deepContext"].map { ($0, defaults.object(forKey: $0)) }
+        defer { for (key, value) in saved { defaults.set(value, forKey: key) } }
+        for (key, _) in saved { defaults.removeObject(forKey: key) }
+        let app = univo.App()
+        app.provider = .chatGPT
+        app.chatGPT = try sampleSession()
+        app.dictionary = ["ゆにぼ": "univo"]
+        #expect(!app.keepHistory && !app.deepContext)
+        let run = try #require(app.makeRecordingRun(.dictate))
+        #expect(run.context == nil && run.dictionary["ゆにぼ"] == "univo")
+        app.dictionary = ["ゆにぼ": "UNIVO"]
+        #expect(run.dictionary["ゆにぼ"] == "univo")
+        for i in 1...2 { await app.deliver(run, words: String(i), output: nil) }
+        #expect(app.history.map(\.text) == ["2"])
+        app.keepHistory = true
+        for i in 3...23 { await app.deliver(run, words: String(i), output: nil) }
+        #expect(app.history.count == 20 && app.history.last?.text == "4")
+        app.keepHistory = false
+        #expect(app.history.map(\.text) == ["23"])
+        let reopened = univo.App()
+        #expect(reopened.history.isEmpty && reopened.dictionary["ゆにぼ"] == "UNIVO")
+    }
+
+    @Test func developerOverridesAreOptInAndIndependent() throws {
+        _ = NSApplication.shared
+        let app = univo.App()
+        let defaults = UserDefaults.standard
+        let saved = ["workspace", "customChatGPT", "customDatabricks", "model", "effort", "chatGPTModel", "chatGPTEffort"]
+            .map { ($0, defaults.object(forKey: $0)) }
+        defer { for (key, value) in saved { defaults.set(value, forKey: key) } }
+        app.provider = .databricks
+        app.databricksRoute = .account
+        app.cliState = .ready
+        app.connections = [(Workspace(name: "demo", host: "https://demo.cloud.databricks.com"), true)]
+        app.selectedWorkspace = app.profiles[0]
+        app.databricksModel = "my.schema.experimental"
+        app.databricksEffort = "low"
+        app.customDatabricks = false
+        let standard = try #require(app.configuredProvider as? DatabricksProvider)
+        #expect(standard.model == "system.ai.gpt-6-luna" && standard.effort == "medium")
+        app.customDatabricks = true
+        let experiment = try #require(app.configuredProvider as? DatabricksProvider)
+        #expect(experiment.model == "my.schema.experimental" && experiment.effort == "low")
+        app.provider = .chatGPT
+        app.chatGPT = try sampleSession()
+        app.customChatGPT = false
+        let fallback = try #require(app.configuredProvider as? ChatGPTProvider)
+        #expect(fallback.model == "test" && fallback.effort.isEmpty)
+        app.chatGPT = try sampleSession(slugs: ["test", "gpt-6-luna"])
+        app.chatGPTModel = "test"
+        app.chatGPTEffort = "high"
+        let openAI = try #require(app.configuredProvider as? ChatGPTProvider)
+        #expect(openAI.model == "gpt-6-luna" && openAI.effort == "medium")
+        app.customChatGPT = true
+        let custom = try #require(app.configuredProvider as? ChatGPTProvider)
+        #expect(custom.model == "test" && custom.effort == "high")
+    }
+
+    private func sampleSession(slugs: [String] = ["test"]) throws -> ChatGPTSession {
         let data = Data(#"{"access_token":"test","token_type":"Bearer","scope":"chatgpt.tokens.use.direct","expires_in":3600}"#.utf8)
         let grant = try JSONDecoder().decode(ChatGPTSession.Grant.self, from: data)
         let login = ChatGPTSession.Credentials(clientID: "sample", subject: "sample", email: "user@example.com", grant: grant, received: Date())
         return ChatGPTSession(credentials: login,
-                              models: [.init(slug: "test", display_name: "Test model", visibility: "list")])
+                              models: slugs.map { .init(slug: $0, display_name: "Test model", visibility: "list") })
     }
 
     @Test(.enabled(if: ProcessInfo.processInfo.environment["VOICE_UI_DIR"] != nil))
@@ -465,7 +528,7 @@ struct AppPreferenceTests {
         _ = NSApplication.shared
         let app = univo.App()
         let defaults = UserDefaults.standard
-        let saved = ["model", "effort", "chatGPTModel", "language", "workspace", "microphoneID"].map { ($0, defaults.object(forKey: $0)) }
+        let saved = ["model", "effort", "chatGPTModel", "chatGPTEffort", "customChatGPT", "customDatabricks", "dictionary", "keepHistory", "deepContext", "language", "workspace", "microphoneID"].map { ($0, defaults.object(forKey: $0)) }
         defer {
             for (key, value) in saved { defaults.set(value, forKey: key) }
         }
@@ -502,6 +565,14 @@ struct AppPreferenceTests {
             view.cacheDisplay(in: view.bounds, to: bitmap)
             let data = try #require(bitmap.representation(using: .png, properties: [:]))
             try data.write(to: URL(filePath: path).appending(path: name + ".png"))
+            if name.hasPrefix("home") {
+                let sample = stride(from: bitmap.pixelsWide / 3, to: bitmap.pixelsWide - 50, by: 8).flatMap { x in
+                    stride(from: bitmap.pixelsHigh / 4, to: bitmap.pixelsHigh * 3 / 4, by: 8).compactMap {
+                        bitmap.colorAt(x: x, y: $0)?.usingColorSpace(.sRGB)?.brightnessComponent
+                    }
+                }
+                #expect((sample.max() ?? 0) - (sample.min() ?? 0) > 0.2, "ホームの本文が描画されていません")
+            }
         }
         window.appearance = NSAppearance(named: .aqua)
         for step in TourStep.allCases {
@@ -574,6 +645,12 @@ struct AppPreferenceTests {
         try await snapshot("workspace-connected")
         app.tour = nil
         app.microphoneID = ""
+        app.deepContext = false
+        app.keepHistory = false
+        app.dictionary = [:]
+        app.pane = .home
+        try await snapshot("home")
+        app.pane = .general
         try await snapshot("settings")
         app.microphoneID = "disconnected-test-input"
         try await snapshot("settings-microphone-missing")
@@ -581,14 +658,28 @@ struct AppPreferenceTests {
         app.shortcutStyle = .capsLock
         try await snapshot("settings-caps-lock")
         app.shortcutStyle = .fn
-        app.pane = .result
+        app.pane = .history
         try await snapshot("result-empty")
-        app.resultTitle = "翻訳"
-        app.raw = "来週の火曜、じゃなくて、水曜の午後は空いていますか？"
-        app.latest = "Are you free next Wednesday afternoon?"
-        try await snapshot("result")
-        app.latest = ""
-        app.raw = ""
+        app.keepHistory = true
+        app.history = [
+            HistoryItem(mode: .translate, raw: "来週の火曜、じゃなくて、水曜の午後は空いていますか？",
+                        output: "Are you free next Wednesday afternoon?"),
+            HistoryItem(mode: .dictate, raw: "あのー佐藤さんに資料を共有してください", output: "佐藤さんに資料を共有してください。"),
+            HistoryItem(mode: .dictate, raw: "明日の打ち合わせは、4時からお願いします。", output: nil)
+        ]
+        try await snapshot("history")
+        app.pane = .dictionary
+        app.dictionary = [:]
+        try await snapshot("dictionary-empty")
+        app.dictionary = ["ゆにぼ": "univo", "データブリックス": "Databricks", "ディープコンテキスト": "Deep Context"]
+        try await snapshot("dictionary")
+        app.pane = .home
+        try await snapshot("home-recent")
+        window.appearance = NSAppearance(named: .darkAqua)
+        try await snapshot("home-dark")
+        window.appearance = NSAppearance(named: .aqua)
+        app.history = []
+        app.customDatabricks = true
         app.pane = .advanced
         try await snapshot("databricks-advanced")
         app.chatGPTClients = ["test-12345678"]
@@ -646,6 +737,7 @@ struct AppPreferenceTests {
         app.tour = nil
         app.pane = .advanced
         #expect(session.models.contains { $0.slug == app.chatGPTModel })
+        app.customChatGPT = true
         try await snapshot("chatgpt-advanced")
         app.tour = .translation
         try await snapshot("chatgpt-practice")

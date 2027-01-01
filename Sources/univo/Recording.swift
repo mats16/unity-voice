@@ -7,12 +7,24 @@ enum Mode: CaseIterable {
     var title: String { self == .dictate ? "音声入力" : "翻訳" }
 }
 
+struct HistoryItem: Identifiable {
+    let id = UUID()
+    let date = Date()
+    let mode: Mode
+    let raw: String
+    let output: String?
+    var text: String { output ?? raw }
+    var title: String { output == nil ? "文字起こし" : mode.title }
+}
+
 struct RecordingRun {
     enum Delivery { case practice(PracticeDestination?), external(Destination?) }
 
     let provider: any ModelProvider
     let formatter: TranscriptFormatter
     let delivery: Delivery
+    var dictionary: [String: String] = [:]
+    var context: ScreenContext?
     var mode: Mode { formatter.target == nil ? .dictate : .translate }
 }
 

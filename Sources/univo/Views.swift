@@ -12,10 +12,21 @@ struct SettingsView: View {
             } else {
                 HStack(spacing: 0) {
                     sidebar
-                    Divider()
                     VStack(alignment: .leading, spacing: 0) {
-                        Text(app.pane.rawValue).font(.system(size: 25, weight: .bold))
-                            .padding(.top, 40).padding(.bottom, 26)
+                        if app.pane == .home {
+                            HStack {
+                                Text("声で、すぐに入力。").font(.system(size: 36, weight: .bold))
+                                Spacer()
+                                Button(app.pausedPractice == nil ? "練習する" : "練習に戻る", systemImage: "play.circle") {
+                                    if app.pausedPractice == nil && app.configured && app.microphone { app.tour = .message }
+                                    else { app.startTour() }
+                                }
+                                .buttonStyle(.plain).disabled(app.busy || app.loginBusy)
+                            }.padding(.top, 34).padding(.bottom, 22)
+                        } else {
+                            Text(app.pane.rawValue).font(.system(size: 32, weight: .bold))
+                                .padding(.top, 34).padding(.bottom, 22)
+                        }
                         ScrollView {
                             VStack(alignment: .leading, spacing: 24) {
                                 switch app.pane {
@@ -24,20 +35,23 @@ struct SettingsView: View {
                                     section("整文・翻訳の接続先", "person.crop.circle") { LoginView(app: app) }
                                     privacy
                                 case .advanced: advanced
-                                case .result: result
+                                case .home: HomeView(app: app)
+                                case .history: HistoryView(app: app)
+                                case .dictionary: DictionaryView(app: app)
                                 }
                             }.padding(.horizontal, 2).padding(.bottom, 24)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         }
+                        .background(Color(nsColor: .textBackgroundColor))
+                        .id(app.pane)
                         if !app.message.isEmpty {
                             Divider()
                             Text(app.message).textSelection(.enabled).padding(.vertical, 14)
                             if app.showUsage { chatGPTUsageLink.padding(.bottom, 14) }
                         }
                     }
-                    .padding(.horizontal, 38)
-                    .background(Color(nsColor: .textBackgroundColor))
-                }
+                    .padding(.horizontal, 30)
+                }.background(Color(nsColor: .textBackgroundColor))
             }
         }
         .frame(width: 940, height: 640)
@@ -61,31 +75,35 @@ struct SettingsView: View {
                 BrandMark(size: 30)
                 Text("univo").font(.system(size: 16, weight: .semibold))
             }.padding(.leading, 10).padding(.bottom, 23)
-            ForEach(App.Pane.allCases, id: \.self) { page in
+            ForEach([App.Pane.home, .history, .dictionary, .general, .account], id: \.self) { page in
+                if page == .general {
+                    Spacer()
+                    Divider().padding(.horizontal, 8).padding(.bottom, 5)
+                }
+                let selected = app.pane == page || (page == .general && app.pane == .advanced)
                 Button {
                     app.pane = page
                     app.message = ""
                 } label: {
                     Label(page.rawValue, systemImage: page.icon)
-                        .font(.system(size: 14, weight: app.pane == page ? .semibold : .regular))
+                        .font(.system(size: 14, weight: selected ? .semibold : .regular))
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 12).frame(height: 38).contentShape(Rectangle())
-                        .background(.primary.opacity(app.pane == page ? 0.085 : hoveredPane.wrappedValue == page ? 0.04 : 0),
+                        .background(.primary.opacity(selected ? 0.085 : hoveredPane.wrappedValue == page ? 0.04 : 0),
                                     in: RoundedRectangle(cornerRadius: 9))
                 }
                 .buttonStyle(.plain)
                 .onHover { hoveredPane.wrappedValue = $0 ? page : nil }
-                .accessibilityAddTraits(app.pane == page ? .isSelected : [])
+                .accessibilityAddTraits(selected ? .isSelected : [])
             }
-            Spacer()
             Button { app.startTour() } label: {
                 Label(app.pausedPractice == nil ? "セットアップツアー" : "練習に戻る", systemImage: "play.circle")
             }.buttonStyle(.plain).disabled(app.busy || app.loginBusy)
-                .padding(.leading, 10).padding(.bottom, 12)
+                .padding(.leading, 12).frame(height: 38)
         }
-        .padding(.horizontal, 14).padding(.top, 48).padding(.bottom, 17)
-        .frame(width: 202).background(.primary.opacity(0.035))
-        .background(Color(nsColor: .textBackgroundColor))
+        .padding(.horizontal, 12).padding(.top, 44).padding(.bottom, 10)
+        .frame(width: 188).background(.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 19))
+        .padding([.leading, .vertical], 8)
     }
 
     private func section(_ title: String, _ icon: String, @ViewBuilder content: () -> some View) -> some View {
@@ -119,51 +137,50 @@ struct SettingsView: View {
                 LanguagePicker(selection: $app.targetLanguage, title: "翻訳先")
             }
         }
+        section("入力の補助", "text.viewfinder") {
+            ContextSetting(app: app)
+        }
         section("アクセス許可", "hand.raised") { PermissionsView(app: app) }
+        Button("開発者設定…") { app.pane = .advanced; app.message = "" }
+            .buttonStyle(.plain).foregroundStyle(.secondary)
     }
 
     @ViewBuilder private var advanced: some View {
-        switch app.provider {
-        case .chatGPT:
-            section("ChatGPT", "slider.horizontal.3") {
-                if let session = app.chatGPT {
-                    SettingRow("モデル", "ChatGPT プランを使用中です。") {
+        Button("設定に戻る", systemImage: "chevron.left") { app.pane = .general }.buttonStyle(.plain)
+        section(app.provider.labels.service, "slider.horizontal.3") {
+            let custom = app.provider == .chatGPT ? $app.customChatGPT : $app.customDatabricks
+            SettingRow("モデル設定を上書き", "実験用の設定です。オフにすると、この接続先の推奨設定に戻ります。") {
+                Toggle("モデル設定を上書き", isOn: custom).labelsHidden().toggleStyle(.switch)
+            }
+            if custom.wrappedValue {
+                if app.provider == .databricks {
+                    SettingRow("モデル", "Unity Gateway のサービス名を入力します。") {
+                        TextField("system.ai.…", text: $app.databricksModel)
+                            .textFieldStyle(.roundedBorder).frame(width: 246).accessibilityLabel("モデル")
+                    }
+                } else if let session = app.chatGPT {
+                    SettingRow("モデル", "ChatGPT プランで利用できるモデルです。") {
                         let model = session.models.first { $0.slug == app.chatGPTModel }
                         ChoiceMenu(title: "モデル", value: model?.display_name ?? app.chatGPTModel, selection: $app.chatGPTModel) {
                             ForEach(session.models, id: \.slug) { model in Text(model.display_name).tag(model.slug) }
                         }
                     }
-                    chatGPTUsageLink
                 } else {
                     Button("アカウントを開いて ChatGPT にログイン") { app.pane = .account; app.message = "" }
                 }
-            }.disabled(app.busy || app.loginBusy)
-        case .databricks:
-            databricksSettings
-        }
-        privacy
-    }
-
-    private var databricksSettings: some View {
-        section("Unity Gateway", "slider.horizontal.3") {
-            SettingRow("モデル", "音声入力と翻訳の両方に使います。") {
-                TextField("system.ai.…", text: $app.databricksModel)
-                    .textFieldStyle(.plain).accessibilityLabel("モデル")
-                    .padding(.horizontal, 12).frame(width: 246, height: 40)
-                    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.primary.opacity(0.16)))
-            }
-            SettingRow("推論の強さ", "モデルが対応する effort を選んでください。") {
-                ChoiceMenu(title: "推論の強さ", value: app.databricksEffort.isEmpty ? "指定なし" : app.databricksEffort,
-                           selection: $app.databricksEffort) {
-                    Text("指定なし").tag("")
-                    ForEach(["none", "minimal", "low", "medium", "high"], id: \.self) { Text($0).tag($0) }
+                let effort = app.provider == .chatGPT ? $app.chatGPTEffort : $app.databricksEffort
+                SettingRow("推論の強さ", "モデルが対応する effort を選んでください。") {
+                    ChoiceMenu(title: "推論の強さ", value: effort.wrappedValue.isEmpty ? "指定なし" : effort.wrappedValue,
+                               selection: effort) {
+                        Text("指定なし").tag("")
+                        ForEach(["none", "minimal", "low", "medium", "high"], id: \.self) { Text($0).tag($0) }
+                    }
                 }
+            } else if let provider = app.configuredProvider {
+                Text(provider.model).font(.body.monospaced()).textSelection(.enabled)
             }
-            Button("推奨設定に戻す") {
-                app.databricksModel = DatabricksProvider.recommendedModel
-                app.databricksEffort = DatabricksProvider.recommendedEffort
-            }.buttonStyle(.plain).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .trailing)
-        }.disabled(app.busy)
+        }.disabled(app.busy || app.loginBusy)
+        privacy
     }
 
     private var privacy: some View {
@@ -176,36 +193,6 @@ struct SettingsView: View {
         .background(.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 12))
     }
 
-    @ViewBuilder private var result: some View {
-        if app.latest.isEmpty {
-            ContentUnavailableView("まだ結果がありません", systemImage: "waveform",
-                                   description: Text("音声入力や翻訳をすると、ここに直前の結果が表示されます。"))
-                .frame(height: 380)
-        } else {
-            resultText(app.latest, title: app.resultTitle, icon: "text.alignleft", action: "コピー")
-            if app.raw != app.latest {
-                resultText(app.raw, title: "文字起こし", icon: "waveform", action: "原文をコピー")
-            }
-            Text("直前の1件だけをアプリ終了まで保持します。").foregroundStyle(.secondary)
-        }
-    }
-
-    private func resultText(_ text: String, title: String, icon: String, action: String) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Label(title, systemImage: icon).font(.headline)
-                Spacer()
-                Button { app.copyText(text) } label: {
-                    Label(action, systemImage: "doc.on.doc")
-                        .padding(.horizontal, 12).padding(.vertical, 7)
-                        .background(.primary.opacity(0.07), in: Capsule())
-                        .contentShape(Capsule())
-                }.buttonStyle(.plain)
-            }
-            Text(text).font(.system(size: 15)).lineSpacing(5).textSelection(.enabled)
-        }
-        .padding(18).overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(.primary.opacity(0.12)))
-    }
 }
 
 struct SettingRow<Control: View>: View {
