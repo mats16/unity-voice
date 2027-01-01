@@ -57,10 +57,13 @@ import Testing
     let selected = try #require(Workspace.connections(from: data, config: config).first?.workspace)
     #expect(selected.host == "https://demo.cloud.databricks.com?w=42")
     let host = "https://demo.cloud.databricks.com?o=42"
-    for value in ["\"\(host)\"", "'\(host)'", "\(host) ; note", "\"\(host)\" # note", "\(host)\t# note"] {
+    for value in ["\"\(host)\"", "'\(host)'", "\(host) ; note", "\"\(host)\" # note", "\(host) # note"] {
         let profiles = try Workspace.connections(from: data, config: config.replacing(host, with: value))
         #expect(selected.matches(profiles.map(\.workspace)))
     }
+    let tabListing = Data(#"{"profiles":[{"name":"query","host":"https://demo.cloud.databricks.com?o=42\t# note","auth_type":"databricks-cli"}]}"#.utf8)
+    let tabConfig = config.replacing(host, with: "\(host)\t# note")
+    #expect(try Workspace.connections(from: tabListing, config: tabConfig).isEmpty)
     let changed = try Workspace.connections(from: data, config: config.replacing("42", with: "43"))
     #expect(!selected.matches(changed.map(\.workspace)))
     let conflicting = Data(#"{"profiles":[{"name":"query","host":"https://demo.cloud.databricks.com","workspace_id":"43","auth_type":"databricks-cli"}]}"#.utf8)
