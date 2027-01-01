@@ -50,6 +50,11 @@ private func grant(_ scope: String) throws -> ChatGPTSession.Grant {
     let session = ChatGPTSession(credentials: login, models: models)
     let locale = Locale(identifier: "ja_JP")
     let words = "これは発話です。"
+    let custom = ChatGPTProvider(session: session, model: "test", effort: "low")
+    let data = try custom.requestBody(for: TranscriptFormatter().input(for: words))
+    let json = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    #expect((json["reasoning"] as? [String: String])?["effort"] == "low")
+    #expect(json["model"] as? String == "test")
     let unknown = ChatGPTProvider(session: session, model: "other")
     #expect(throws: VoiceError.self) { try unknown.requestBody(for: TranscriptFormatter().input(for: words)) }
     for target in [nil, Locale(identifier: "en_US")] {

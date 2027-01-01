@@ -11,7 +11,7 @@ public enum ChatGPTError: LocalizedError {
         case .logoutRequired: "別のアカウントを使うには、先に現在の ChatGPT アカウントからログアウトしてください。"
         case .permission: "ChatGPT プランの利用が許可されていません。アカウント画面から利用を許可してください。"
         case .restricted: "このアカウント、ワークスペースまたは地域では ChatGPT プランを利用できません。"
-        case .unsupported: "ChatGPT がリクエストを受け付けませんでした。詳細設定でモデルを確認してください。"
+        case .unsupported: "ChatGPT がリクエストを受け付けませんでした。設定の「開発者設定」でモデルと推論の強さを確認してください。"
         case .limit: "ChatGPT の利用上限に達しました。利用状況を確認してください。"
         case .unavailable: "現在 ChatGPT プランを利用できません。時間をおいてお試しください。"
         case .interrupted: "ChatGPT の応答が完了しませんでした。"
