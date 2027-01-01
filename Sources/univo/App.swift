@@ -372,16 +372,10 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
     }
 
     func confirmInstallation() {
-        guard provider == .databricks, cliState == .missing, settings.attachedSheet == nil else { return }
+        guard showingDatabricks, cliState == .missing, !busy, !loginBusy, settings.attachedSheet == nil else { return }
         let alert = NSAlert()
         alert.messageText = "Databricks CLI をインストールしますか？"
-        alert.informativeText = """
-        Databricks を使う場合に必要です。公式 GitHub から v\(DatabricksCLI.version) を取得して検証し、次の場所に保存します。
-
-        ~/.local/bin/databricks
-
-        管理者権限は不要です。既存のファイルやシェル設定は変更しません。
-        """
+        alert.informativeText = "この Mac に合った方法で、Databricks の公式ツールをインストールします。完了すると、接続先を選べます。"
         alert.addButton(withTitle: "インストール")
         alert.addButton(withTitle: "キャンセル")
         alert.beginSheetModal(for: settings) { response in

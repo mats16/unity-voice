@@ -402,6 +402,11 @@ struct AppPreferenceTests {
         try await snapshot("databricks-checking")
         app.cliState = .missing
         try await snapshot("databricks-missing-cli")
+        app.tour = nil
+        app.pane = .account
+        try await snapshot("account-missing-cli")
+        app.pane = .general
+        app.tour = .welcome
         app.cliState = .ready
         app.profiles = profiles
         app.databricksRoute = .providers

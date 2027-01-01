@@ -5,23 +5,59 @@ public enum DatabricksCLI {
     public static let version = "1.21.0"
     #if arch(arm64)
     private static let architecture = "arm64"
+    private static let cpuType = kCFBundleExecutableArchitectureARM64
     private static let checksum = "5c899a18bb280a33cb1814418fd1352a6a6e5487a2d9eb850c573114885c2f83"
     #elseif arch(x86_64)
     private static let architecture = "amd64"
+    private static let cpuType = kCFBundleExecutableArchitectureX86_64
     private static let checksum = "968946e53e0b197870931c34d103e2e4317002314db6e04a11495af2554415c3"
     #endif
 
     private static let userBin = FileManager.default.homeDirectoryForCurrentUser.appending(path: ".local/bin")
 
-    public static var executable: URL? {
+    private static var searchPaths: [String] {
         let path = ProcessInfo.processInfo.environment["PATH"] ?? ""
-        return find(in: path.split(separator: ":").map(String.init) +
-                    ["/opt/homebrew/bin", "/usr/local/bin", userBin.path])
+        return path.split(separator: ":").map(String.init) + ["/opt/homebrew/bin", "/usr/local/bin", userBin.path]
     }
 
+    public static var executable: URL? { find(in: searchPaths) }
+
     static func find(in directories: [String]) -> URL? {
+        if let cli = find("databricks", in: directories) { return cli }
+        for directory in directories {
+            guard let brew = find("brew", in: [directory]) else { continue }
+            for bin in homebrewBins(brew) {
+                // Homebrew keeps the opt link even if linking into bin failed.
+                let opt = bin.deletingLastPathComponent().appending(path: "opt/databricks/bin")
+                if let cli = nativeCLI(in: bin) ?? nativeCLI(in: opt) { return cli }
+            }
+        }
+        return nil
+    }
+
+    private static func nativeCLI(in directory: URL) -> URL? {
+        guard let cli = find("databricks", in: [directory.path]),
+              let architectures = CFBundleCopyExecutableArchitecturesForURL(cli as CFURL) as? [Int],
+              architectures.contains(cpuType) else { return nil }
+        return cli
+    }
+
+    private static func homebrewBins(_ brew: URL) -> [URL] {
+        // Homebrew derives its prefix from the physical directory of the invoked command.
+        // Keep a separate bin/brew link (e.g. Intel Homebrew) ahead of its repository.
+        let directory = brew.deletingLastPathComponent().resolvingSymlinksInPath()
+        let target = brew.resolvingSymlinksInPath()
+        var bins = directory.lastPathComponent == "bin" ? [directory] : []
+        let bin = target.deletingLastPathComponent()
+        if target.lastPathComponent == "brew", bin.lastPathComponent == "bin", bin != directory {
+            bins.append(bin)
+        }
+        return bins
+    }
+
+    private static func find(_ name: String, in directories: [String]) -> URL? {
         for directory in directories where directory.hasPrefix("/") {
-            let url = URL(filePath: directory).appending(path: "databricks")
+            let url = URL(filePath: directory).appending(path: name)
             var isDirectory = ObjCBool(false)
             if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory),
                !isDirectory.boolValue, FileManager.default.isExecutableFile(atPath: url.path) {
@@ -32,7 +68,34 @@ public enum DatabricksCLI {
     }
 
     public static func install() async throws {
-        guard executable == nil else { return }
+        try await install(in: searchPaths, fromArchive: installArchive)
+    }
+
+    static func supportsInstallation(_ brew: URL) -> Bool {
+        let path = brew.resolvingSymlinksInPath().path
+        #if arch(arm64)
+        return path != "/usr/local/bin/brew" && path != "/usr/local/Homebrew/bin/brew"
+        #else
+        return path != "/opt/homebrew/bin/brew"
+        #endif
+    }
+
+    static func install(in directories: [String], fromArchive: () async throws -> Void) async throws {
+        guard find(in: directories) == nil else { return }
+        let brew = directories.lazy.compactMap { find("brew", in: [$0]) }.first(where: supportsInstallation)
+        if let brew {
+            // A link conflict can leave a usable CLI in opt even when brew fails.
+            await installWithHomebrew(brew)
+            if find(in: directories) != nil { return }
+        }
+        try Task.checkCancellation()
+        try await fromArchive()
+        guard find(in: directories) != nil else {
+            throw VoiceError("Databricks CLI が見つかりません。「CLI を再確認」を押してください。")
+        }
+    }
+
+    private static func installArchive() async throws {
         let name = "databricks_cli_\(version)_darwin_\(architecture).zip"
         let url = URL(string: "https://github.com/databricks/cli/releases/download/v\(version)/\(name)")!
         let (archive, response) = try await URLSession.shared.download(from: url)
@@ -40,7 +103,34 @@ public enum DatabricksCLI {
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
             throw VoiceError("GitHub から Databricks CLI を取得できませんでした。")
         }
-        try await unpack(archive, to: userBin)
+        if executable == nil { try await unpack(archive, to: userBin) }
+    }
+
+    private static func installWithHomebrew(_ brew: URL) async {
+        let process = Process()
+        process.executableURL = homebrewBins(brew).first?.appending(path: "brew") ?? brew
+        process.arguments = ["install", "databricks/tap/databricks"]
+        process.environment = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("DATABRICKS_") }
+        process.environment?["GIT_TERMINAL_PROMPT"] = "0"
+        process.environment?["HOMEBREW_NO_INSTALL_CLEANUP"] = "1"
+        process.environment?["HOMEBREW_NO_INSTALL_UPGRADE"] = "1"
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        _ = try? await runInstaller(process)
+    }
+
+    private static func runInstaller(_ process: Process) async throws -> Int32 {
+        try Task.checkCancellation()
+        return try await withCheckedThrowingContinuation { continuation in
+            process.terminationHandler = { continuation.resume(returning: $0.terminationStatus) }
+            do {
+                try process.run()
+                DispatchQueue.global().asyncAfter(deadline: .now() + 240) { [weak process] in
+                    if let process, process.isRunning { process.terminate() }
+                }
+            } catch { continuation.resume(throwing: error) }
+        }
     }
 
     static func unpack(_ archive: URL, to directory: URL) async throws {
@@ -57,11 +147,7 @@ public enum DatabricksCLI {
         unzip.executableURL = URL(filePath: "/usr/bin/unzip")
         unzip.arguments = ["-qq", archive.path, "databricks", "-d", temp.path]
         unzip.environment = [:]
-        let status: Int32 = try await withCheckedThrowingContinuation { continuation in
-            unzip.terminationHandler = { continuation.resume(returning: $0.terminationStatus) }
-            do { try unzip.run() } catch { continuation.resume(throwing: error) }
-        }
-        guard status == 0 else { throw VoiceError("Databricks CLI の展開に失敗しました。") }
+        guard try await runInstaller(unzip) == 0 else { throw VoiceError("Databricks CLI の展開に失敗しました。") }
         let binary = temp.appending(path: "databricks")
         try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: binary.path)
         try Task.checkCancellation()

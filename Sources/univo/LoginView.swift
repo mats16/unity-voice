@@ -132,10 +132,11 @@ struct LoginView: View {
     @ViewBuilder private var databricksControls: some View {
         switch app.cliState {
         case .missing:
-            Text("Databricks を使うには CLI が必要です。")
+            Text("ログインに必要なツールをこの Mac にインストールします。")
                 .foregroundStyle(.secondary).frame(maxWidth: .infinity)
+                .multilineTextAlignment(.center)
             Button { app.confirmInstallation() } label: {
-                Text("インストール…").frame(maxWidth: .infinity)
+                Text("Databricks CLI をインストール…").frame(maxWidth: .infinity)
             }.buttonStyle(ContinueButton())
             Button("CLI を再確認") { Task { await app.refreshWorkspaces() } }
                 .buttonStyle(.plain).frame(maxWidth: .infinity)
