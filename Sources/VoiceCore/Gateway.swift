@@ -22,6 +22,16 @@ public struct Workspace: Codable, Hashable, Sendable {
         profiles.filter { $0.name == name } == [self]
     }
 
+    public func resolvedAfterLogin(in profiles: [Workspace]) -> Workspace? {
+        let candidates = profiles.filter { $0.name == name }
+        guard candidates.count == 1, let saved = candidates.first else { return nil }
+        if saved == self { return saved }
+        guard let requested = try? Self.destination(host), requested.id == nil,
+              let resolved = try? Self.destination(saved.host), resolved.host == requested.host,
+              resolved.id != nil else { return nil }
+        return saved
+    }
+
     public static func profiles() async throws -> [Workspace] {
         try await connections().map(\.workspace)
     }
@@ -36,7 +46,23 @@ public struct Workspace: Codable, Hashable, Sendable {
         let path = (config as NSString).expandingTildeInPath
         guard await DatabricksTokenCache.shared.checkConfig(path) else { return [] }
         let data = try await cli(["auth", "profiles", "--skip-validate"])
-        return try connections(from: data)
+        return try connections(from: data, config: String(contentsOfFile: path, encoding: .utf8))
+    }
+
+    private static func configuredHosts(_ config: String) -> [String: String] {
+        var hosts: [String: String] = [:]
+        var section = "DEFAULT"
+        for line in config.split(whereSeparator: \.isNewline) {
+            let text = line.trimmingCharacters(in: .whitespaces)
+            if text.hasPrefix("["), let end = text.firstIndex(of: "]") {
+                section = String(text[..<end].dropFirst())
+            } else if let separator = text.firstIndex(where: { $0 == "=" || $0 == ":" }),
+                      text[..<separator].trimmingCharacters(in: .whitespaces) == "host" {
+                let value = text[text.index(after: separator)...].trimmingCharacters(in: .whitespaces)
+                hosts[section] = hosts[section] == nil ? value : ""
+            }
+        }
+        return hosts
     }
 
     private static func routingID(_ parts: URLComponents, explicit: String? = nil, pasted: Bool = false) throws -> String? {
@@ -51,12 +77,13 @@ public struct Workspace: Codable, Hashable, Sendable {
         return ids.first
     }
 
-    static func connections(from data: Data) throws -> [(workspace: Workspace, oauth: Bool)] {
+    static func connections(from data: Data, config: String) throws -> [(workspace: Workspace, oauth: Bool)] {
         struct Profile: Decodable {
             let name: String
             let host, workspace_id, auth_type: String?
         }
         struct List: Decodable { let profiles: [Profile]? }
+        let hosts = configuredHosts(config)
         return (try JSONDecoder().decode(List.self, from: data).profiles ?? []).compactMap { profile in
             guard let raw = profile.host, raw.hasPrefix("https://"), !raw.hasPrefix("https://accounts."),
                   var parts = URLComponents(string: raw) else { return nil }
@@ -64,7 +91,12 @@ public struct Workspace: Codable, Hashable, Sendable {
                 parts.query = try routingID(parts, explicit: profile.workspace_id).map { "w=" + $0 }
             } catch { return nil }
             guard let host = parts.string else { return nil }
-            return (Workspace(name: profile.name, host: host), profile.auth_type == "databricks-cli")
+            let listed = Workspace(name: profile.name, host: host)
+            guard profile.auth_type == "databricks-cli" else { return (listed, false) }
+            guard let configured = hosts[profile.name], let source = try? destination(configured),
+                  let target = try? destination(listed.host), source.host == target.host,
+                  source.id == nil || target.id == nil || source.id == target.id else { return nil }
+            return (source.id == nil ? listed : Workspace(name: profile.name, host: configured), true)
         }
     }
 

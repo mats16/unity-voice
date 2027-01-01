@@ -397,10 +397,10 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
             guard let workspace else { return }
             try await workspace.login()
             profiles = try await Workspace.profiles()
-            guard workspace.matches(profiles) else {
+            guard let resolved = workspace.resolvedAfterLogin(in: profiles) else {
                 throw VoiceError("保存したプロファイルを確認できません。再読み込みしてください。")
             }
-            selected = workspace
+            selected = resolved
             addingWorkspace = false
             workspaceURL = ""
             if tour == .welcome { tour = .access }

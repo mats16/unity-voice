@@ -12,7 +12,12 @@ import Testing
           {"name":"missing"}
         ]}
         """.utf8)
-    let connections = try Workspace.connections(from: data)
+    let connections = try Workspace.connections(from: data, config: """
+        [demo]
+        host = https://demo.cloud.databricks.com
+        [both]
+        host = https://demo.cloud.databricks.com?o=42
+        """)
     #expect(connections.map(\.oauth) == [true, true, false])
     let routed = "https://demo.cloud.databricks.com?w=42"
     #expect(connections.map(\.workspace.host) == [routed, routed, "https://test.cloud.databricks.com"])
@@ -20,6 +25,42 @@ import Testing
     let selected = try JSONDecoder().decode(Workspace.self, from: saved)
     #expect(selected.matches(connections.map(\.workspace)))
     #expect(Set([selected, connections[0].workspace]).count == 1)
+}
+
+@Test func onlyLoginCanAdoptDiscoveredRoutingID() throws {
+    let origin = "https://demo.cloud.databricks.com"
+    let requested = try Workspace.newProfile(url: origin)
+    let saved = Workspace(name: requested.name, host: origin + "?w=42")
+    let changed = Workspace(name: requested.name, host: origin + "?w=43")
+    let other = Workspace(name: requested.name, host: "https://other.cloud.databricks.com?w=42")
+    #expect(requested.resolvedAfterLogin(in: [requested]) == requested)
+    #expect(requested.resolvedAfterLogin(in: [saved]) == saved)
+    #expect(!requested.matches([saved]))
+    #expect(requested.resolvedAfterLogin(in: [other]) == nil)
+    #expect(requested.resolvedAfterLogin(in: [saved, changed]) == nil)
+    #expect(saved.resolvedAfterLogin(in: [changed]) == nil)
+    #expect(saved.resolvedAfterLogin(in: [requested]) == nil)
+    let gateway = Gateway(profile: saved.name, expectedHost: saved.host, model: "system.ai.demo", effort: "")
+    try gateway.validateDestination([saved])
+    #expect(throws: VoiceError.self) { try gateway.validateDestination([changed]) }
+}
+
+@Test func cliListingCannotDropConfiguredRoutingID() throws {
+    let data = Data(#"{"profiles":[{"name":"query","host":"https://demo.cloud.databricks.com","auth_type":"databricks-cli"}]}"#.utf8)
+    let config = """
+        [other]
+        host = https://demo.cloud.databricks.com?w=1
+        [query]
+        host = https://demo.cloud.databricks.com?o=42
+        auth_type = databricks-cli
+        """
+    let selected = try #require(Workspace.connections(from: data, config: config).first?.workspace)
+    #expect(selected.host == "https://demo.cloud.databricks.com?w=42")
+    let changed = try Workspace.connections(from: data, config: config.replacing("42", with: "43"))
+    #expect(!selected.matches(changed.map(\.workspace)))
+    let conflicting = Data(#"{"profiles":[{"name":"query","host":"https://demo.cloud.databricks.com","workspace_id":"43","auth_type":"databricks-cli"}]}"#.utf8)
+    #expect(try Workspace.connections(from: conflicting, config: config).isEmpty)
+    #expect(try Workspace.connections(from: data, config: config.replacing("demo.", with: "other.")).isEmpty)
 }
 
 @Test func invalidDestinationStopsBeforeAuthentication() async {
