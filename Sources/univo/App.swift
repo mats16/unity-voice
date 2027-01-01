@@ -87,9 +87,33 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         updateMenu()
     }
 
+    enum Provider: String { case databricks, chatGPT }
+    var provider = Provider(rawValue: UserDefaults.standard.string(forKey: "provider") ?? "") ?? .databricks
+    var chatGPT: ChatGPTSession?
+    var chatGPTClients = ChatGPTSession.registeredClients()
+    var chatGPTNeedsLogout = false
+    var chatGPTModel = UserDefaults.standard.string(forKey: "chatGPTModel") ?? "" {
+        didSet { UserDefaults.standard.set(chatGPTModel, forKey: "chatGPTModel") }
+    }
+    var confirmPlan = false
+    var showUsage = false
+    private var signInTask: Task<Void, Never>?
+    var waitingForBrowser: Bool { signInTask != nil }
+    var configured: Bool {
+        switch provider {
+        case .databricks: cliState == .ready && !addingWorkspace && selected != nil
+        case .chatGPT: chatGPT != nil
+        }
+    }
+    var service: String { provider == .chatGPT ? "OpenAI" : "Unity Gateway" }
+    var privacyNote: String {
+        let destination = configured ? service : "選択したサービス"
+        return "音声はこの Mac で文字に変換します。\n文字起こしと整文・翻訳の指示だけを \(destination) に送ります。"
+    }
     enum CLIState { case missing, installing, ready }
     var cliState = CLIState.missing
     var profiles: [Workspace] = []
+    var showWorkspace = false
     var addingWorkspace = false
     var workspaceURL = ""
     var language = UserDefaults.standard.string(forKey: "language") ?? "ja_JP" {
@@ -112,7 +136,9 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var effort = UserDefaults.standard.string(forKey: "effort") ?? Gateway.recommendedEffort {
         didSet { UserDefaults.standard.set(effort, forKey: "effort") }
     }
-    var message = ""
+    var message = "" {
+        didSet { if message.isEmpty { showUsage = false } }
+    }
     var loginBusy = false
     var latest = ""
     var raw = ""
@@ -181,13 +207,13 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         Task {
             let firstLaunch = !UserDefaults.standard.bool(forKey: "tourCompleted")
             if firstLaunch { tour = .welcome }
-            await refresh()
-            if firstLaunch { showSettings() }
-            else if selected == nil || !microphone || modifierState != .ready {
-                pane = selected == nil ? .account : .general
+            if provider == .databricks { await refresh() }
+            else { await restoreChatGPT() }
+            if firstLaunch || confirmPlan { showSettings() }
+            else if !configured || !microphone || modifierState != .ready {
+                pane = !configured ? .account : .general
                 showSettings()
             }
-            if cliState == .missing { confirmInstallation() }
         }
         languages = [language]
         Task {
@@ -207,7 +233,112 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return true
     }
 
+    func selectProvider(_ choice: Provider, restore: @escaping @MainActor () async throws -> ChatGPTSession? = ChatGPTSession.restore) {
+        guard !busy, !loginBusy, cliState != .installing else { return }
+        message = ""
+        if choice == .databricks {
+            activate(.databricks)
+            Task { await refresh() }
+        } else if let chatGPT {
+            connect(chatGPT)
+        } else {
+            Task { await restoreChatGPT(interactive: true, restore: restore) }
+        }
+    }
+
+    private func activate(_ choice: Provider) {
+        provider = choice
+        showWorkspace = choice == .databricks
+        UserDefaults.standard.set(choice.rawValue, forKey: "provider")
+    }
+
+    private func restoreChatGPT(interactive: Bool = false, restore: @MainActor () async throws -> ChatGPTSession? = ChatGPTSession.restore) async {
+        guard !busy, !loginBusy, chatGPT == nil else { return }
+        loginBusy = true
+        do {
+            let session = try await restore()
+            chatGPTNeedsLogout = false
+            loginBusy = false
+            if let session { connect(session) }
+            else if interactive { signIn(clientID: ChatGPTSession.currentClient) }
+        } catch {
+            loginBusy = false
+            chatGPTNeedsLogout = !(error is ChatGPTSession.SignedOut)
+            message = error.localizedDescription
+        }
+    }
+
+    private func connect(_ session: ChatGPTSession) {
+        activate(.chatGPT)
+        chatGPT = session
+        if !session.models.contains(where: { $0.slug == chatGPTModel }) { chatGPTModel = session.models[0].slug }
+        confirmPlan = !UserDefaults.standard.bool(forKey: "chatGPTPlanConfirmed")
+    }
+
+    func signIn(clientID: String?) {
+        signIn {
+            try await ChatGPTSession.signIn(clientID: clientID) { NSWorkspace.shared.open($0) }
+        }
+    }
+
+    func signIn(using authenticate: @escaping @MainActor () async throws -> ChatGPTSession) {
+        guard !busy, !loginBusy, !chatGPTNeedsLogout, chatGPT == nil else { return }
+        loginBusy = true
+        message = ""
+        signInTask = Task {
+            defer {
+                chatGPTClients = ChatGPTSession.registeredClients()
+                loginBusy = false
+                signInTask = nil
+            }
+            do {
+                let session = try await authenticate()
+                try Task.checkCancellation()
+                connect(session)
+                if tour == .welcome { tour = .access }
+                showSettings()
+            } catch ChatGPTError.logoutRequired {
+                chatGPTNeedsLogout = true
+                message = ChatGPTError.logoutRequired.localizedDescription
+            } catch {
+                if !Task.isCancelled { fail(error) }
+            }
+        }
+    }
+
+    func cancelSignIn() { signInTask?.cancel() }
+
+    func signOut() {
+        guard !busy, !loginBusy else { return }
+        message = ""
+        disconnectChatGPT()
+    }
+
+    private func disconnectChatGPT() {
+        let session = chatGPT
+        chatGPT = nil
+        loginBusy = true
+        Task {
+            defer { loginBusy = false }
+            do {
+                let confirmed = try await ChatGPTSession.signOut(session)
+                if !confirmed {
+                    if !message.isEmpty { message += "\n" }
+                    message += ChatGPTSession.localLogoutMessage
+                }
+                chatGPTNeedsLogout = false
+            } catch {
+                chatGPTNeedsLogout = true
+                if !message.isEmpty { message += "\n" }
+                message += error.localizedDescription
+            }
+        }
+    }
+
     func refresh() async {
+        guard provider == .databricks, !loginBusy, !busy else { return }
+        loginBusy = true
+        defer { loginBusy = false }
         guard DatabricksCLI.executable != nil else {
             cliState = .missing
             profiles = []
@@ -224,11 +355,11 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func confirmInstallation() {
-        guard cliState == .missing, settings.attachedSheet == nil else { return }
+        guard provider == .databricks, cliState == .missing, settings.attachedSheet == nil else { return }
         let alert = NSAlert()
         alert.messageText = "Databricks CLI をインストールしますか？"
         alert.informativeText = """
-        ログインと整文に必要です。Databricks 公式の GitHub から v\(DatabricksCLI.version) を取得して検証し、次の場所に保存します。
+        Databricks を使う場合に必要です。公式 GitHub から v\(DatabricksCLI.version) を取得して検証し、次の場所に保存します。
 
         ~/.local/bin/databricks
 
@@ -253,7 +384,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func login() async {
-        guard !loginBusy, !busy else { return }
+        guard provider == .databricks, !loginBusy, !busy else { return }
         loginBusy = true
         message = ""
         defer { loginBusy = false }
@@ -336,9 +467,10 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func finishTour() {
         guard !busy, !loginBusy else { return }
         UserDefaults.standard.set(true, forKey: "tourCompleted")
-        open(selected == nil || addingWorkspace ? .account : .general)
+        open(configured ? .general : .account)
     }
     func windowWillClose(_ notification: Notification) {
+        cancelSignIn()
         if tour != nil {
             if busy { cancel() }
             tour = nil
@@ -357,7 +489,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         message = "コピーしました。"
     }
     @objc func quit() { NSApp.terminate(nil) }
-    func applicationWillTerminate(_ notification: Notification) { cancel() }
+    func applicationWillTerminate(_ notification: Notification) { cancelSignIn(); cancel() }
     @objc func cancel() {
         switch phase {
         case let .recording(_, clip, _), let .recognizing(_, clip): clip.discard()
@@ -382,30 +514,39 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         toggle(mode)
     }
 
-    func makeRun(_ mode: Mode, workspace: Workspace, model: String) -> Run {
-        let gateway = Gateway(profile: workspace.name, expectedHost: workspace.host, model: model, effort: effort, locale: Locale(identifier: language),
-                              target: mode == .translate ? Locale(identifier: targetLanguage) : nil)
+    func makeRun(_ mode: Mode) -> Run? {
+        guard configured else { return nil }
+        let locale = Locale(identifier: language)
+        let target = mode == .translate ? Locale(identifier: targetLanguage) : nil
+        let gateway: Gateway
+        switch provider {
+        case .databricks:
+            guard let selected else { return nil }
+            gateway = Gateway(profile: selected.name, expectedHost: selected.host, model: model.trimmingCharacters(in: .whitespacesAndNewlines),
+                              effort: effort, locale: locale, target: target)
+        case .chatGPT:
+            guard let chatGPT else { return nil }
+            gateway = Gateway(chatGPT: chatGPT, model: chatGPTModel, locale: locale, target: target)
+        }
         return Run(gateway: gateway, delivery: tour == nil ? .external(Destination.capture()) : .practice)
     }
 
     func toggle(_ mode: Mode) {
         if recording { stop(); return }
-        guard !busy, !loginBusy, cliState != .installing else { return }
+        guard !busy, !loginBusy, !confirmPlan, cliState != .installing else { return }
         if let tour, tour.mode != mode { return }
-        guard cliState == .ready, DatabricksCLI.executable != nil, !addingWorkspace, let selected else {
-            if DatabricksCLI.executable == nil { cliState = .missing }
+        if provider == .databricks && DatabricksCLI.executable == nil { cliState = .missing }
+        guard let run = makeRun(mode) else {
             if tour != nil { tour = .welcome } else { pane = .account }
-            message = "Databricks の接続先を選択してください。"
+            message = provider == .chatGPT ? "ChatGPT にログインしてください。" : "Databricks の接続先を選択してください。"
             showSettings()
             return
         }
-        let name = model.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty else {
+        guard !run.gateway.model.isEmpty else {
             open(.advanced)
             message = "モデル名を入力してください。"
             return
         }
-        let run = makeRun(mode, workspace: selected, model: name)
         message = ""
         practiceText = ""
         phase = .preparing(run)
@@ -490,6 +631,10 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
             default: message = "このMacで選択した言語の音声認識を利用できません。"
             }
         } else { message = error.localizedDescription }
+        if let failure = error as? ChatGPTError {
+            showUsage = failure == .limit || failure == .permission
+            if chatGPT != nil && (failure == .signIn || failure == .permission) { disconnectChatGPT() }
+        }
         phase = .idle
         showSettings()
     }

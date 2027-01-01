@@ -1,6 +1,6 @@
 import SwiftUI
 import Testing
-import VoiceCore
+@testable import VoiceCore
 @testable import univo
 
 @MainActor @Test func recordingRequestsLeaveInstallationAlone() {
@@ -22,6 +22,7 @@ import VoiceCore
     _ = NSApplication.shared
     let app = univo.App()
     app.latest = "直前の翻訳"
+    app.provider = .databricks
     app.raw = "元の発話"
     app.tour = .keys
     app.hotKeyPressed(.translate)
@@ -32,7 +33,10 @@ import VoiceCore
     app.tour = .translation
     app.toggle(.dictate)
     #expect(!app.busy && app.tour == .translation)
-    let practice = app.makeRun(.translate, workspace: workspace, model: Gateway.recommendedModel)
+    app.cliState = .ready
+    app.profiles = [workspace]
+    app.selected = workspace
+    let practice = try #require(app.makeRun(.translate))
     guard case .practice = practice.delivery else {
         Issue.record("ツアー中に外部入力が有効になっています")
         return
@@ -47,17 +51,72 @@ import VoiceCore
     #expect(app.practiceText.isEmpty)
     #expect(app.raw == "元の発話" && app.latest == "直前の翻訳")
     app.tour = nil
-    let normal = app.makeRun(.dictate, workspace: workspace, model: Gateway.recommendedModel)
+    let normal = try #require(app.makeRun(.dictate))
     #expect(normal.gateway.expectedHost == workspace.host)
     #expect(normal.gateway.target == nil)
     if case .practice = normal.delivery { Issue.record("通常の入力が練習扱いになっています") }
+    app.provider = .chatGPT
+    #expect(!app.configured && app.makeRun(.dictate) == nil)
+    app.chatGPT = try sampleSession()
+    app.cliState = .missing
+    app.addingWorkspace = true
+    let chat = try #require(app.makeRun(.translate))
+    #expect(chat.gateway.target?.identifier == app.targetLanguage)
+    #expect(chat.gateway.expectedHost == nil)
+    app.chatGPT = nil
+    #expect(!app.configured && app.makeRun(.dictate) == nil)
+    #expect(normal.gateway.expectedHost == workspace.host)
+}
+
+@MainActor @Test func failedChatGPTSwitchPreservesDatabricks() async throws {
+    _ = NSApplication.shared
+    let app = univo.App()
+    let defaults = UserDefaults.standard
+    let previous = defaults.string(forKey: "provider")
+    let model = defaults.string(forKey: "chatGPTModel")
+    let workspace = defaults.data(forKey: "workspace")
+    defer {
+        defaults.set(previous, forKey: "provider")
+        defaults.set(model, forKey: "chatGPTModel")
+        defaults.set(workspace, forKey: "workspace")
+    }
+    defaults.set("databricks", forKey: "provider")
+    app.provider = .databricks
+    app.cliState = .ready
+    app.profiles = [try Workspace.newProfile(url: "https://example.cloud.databricks.com")]
+    app.selected = app.profiles[0]
+    app.tour = .translation
+    let warning = ChatGPTSession.SignedOut(errorDescription: ChatGPTSession.localLogoutMessage)
+    for failure in [CancellationError(), ChatGPTError.permission, warning] as [any Error] {
+        let (attempts, signal) = AsyncStream.makeStream(of: Bool.self)
+        app.selectProvider(.chatGPT) { signal.yield(true); throw failure }
+        for await _ in attempts { break }
+        #expect(app.makeRun(.translate)?.gateway.expectedHost == app.profiles[0].host)
+        #expect(univo.App().provider == .databricks)
+        #expect(app.chatGPTNeedsLogout == !(failure is ChatGPTSession.SignedOut))
+    }
+    #expect(app.message == ChatGPTSession.localLogoutMessage)
+    app.chatGPT = try sampleSession()
+    app.selectProvider(.chatGPT)
+    #expect(app.provider == .chatGPT && univo.App().provider == .chatGPT)
+}
+
+private func sampleSession() throws -> ChatGPTSession {
+    let data = Data(#"{"access_token":"test","token_type":"Bearer","scope":"chatgpt.tokens.use.direct","expires_in":3600}"#.utf8)
+    let grant = try JSONDecoder().decode(ChatGPTSession.Grant.self, from: data)
+    let login = ChatGPTSession.Credentials(clientID: "sample", subject: "sample", email: "user@example.com", grant: grant, received: Date())
+    return ChatGPTSession(credentials: login,
+                          models: [.init(slug: "test", display_name: "Test model", visibility: "list")])
 }
 
 @MainActor @Test(.enabled(if: ProcessInfo.processInfo.environment["VOICE_UI_DIR"] != nil))
 func renderScreens() async throws {
+    #expect(univo.App.Provider.chatGPT.logo?.isValid == true)
+    #expect(univo.App.Provider.databricks.logo?.isValid == true)
     let path = try #require(ProcessInfo.processInfo.environment["VOICE_UI_DIR"])
     _ = NSApplication.shared
     let app = univo.App()
+    app.provider = .databricks
     app.cliState = .ready
     app.profiles = [try Workspace.newProfile(url: "https://example-workspace.cloud.databricks.com")]
     app.selected = app.profiles[0]
@@ -86,11 +145,34 @@ func renderScreens() async throws {
         try await snapshot(String(describing: step))
     }
     app.tour = .welcome
+    app.showWorkspace = true
     app.addingWorkspace = true
     try await snapshot("login")
+    let profiles = app.profiles
+    app.profiles = []
+    try await snapshot("empty-workspace")
+    app.profiles = profiles
+    app.showWorkspace = false
     app.addingWorkspace = false
     app.tour = nil
     try await snapshot("settings")
+    app.chatGPTClients = ["test-12345678"]
+    app.pane = .account
+    try await snapshot("databricks-saved-account")
+    app.message = ChatGPTSession.localLogoutMessage
+    try await snapshot("databricks-local-logout")
+    app.message = ""
+    app.chatGPT = try sampleSession()
+    try await snapshot("databricks-loaded-chatgpt")
+    app.chatGPT = nil
+    app.signIn { throw ChatGPTError.logoutRequired }
+    while app.loginBusy { await Task.yield() }
+    #expect(app.chatGPTNeedsLogout && app.provider == .databricks && app.configured)
+    try await snapshot("databricks-retained-chatgpt")
+    app.chatGPTNeedsLogout = false
+    app.chatGPTClients = []
+    app.message = ""
+    app.pane = .general
     app.trusted = false
     app.modifierState = .needsPermission
     try await snapshot("settings-pending")
@@ -101,7 +183,23 @@ func renderScreens() async throws {
     app.modifierState = .ready
     app.shortcutStyle = .capsLock
     try await snapshot("caps-lock")
+    app.provider = .chatGPT
+    app.cliState = .missing
+    app.tour = .welcome
+    try await snapshot("chatgpt")
+    app.tour = nil
+    app.pane = .account
+    try await snapshot("chatgpt-account")
+    app.chatGPTNeedsLogout = true
+    try await snapshot("chatgpt-offline")
+    app.chatGPTNeedsLogout = false
     window.appearance = NSAppearance(named: .darkAqua)
+    app.tour = .welcome
+    try await snapshot("chatgpt-dark")
+    app.chatGPT = try sampleSession()
+    try await snapshot("chatgpt-connected")
+    app.tour = .translation
+    try await snapshot("chatgpt-practice")
     app.tour = .done
     try await snapshot("dark")
 }

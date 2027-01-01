@@ -104,7 +104,7 @@ struct TourView: View {
     var body: some View {
         ZStack(alignment: .top) {
             if step == .welcome {
-                Sky()
+                Sky().opacity(0.65)
                 welcome
             } else if step == .done {
                 Sky()
@@ -148,8 +148,8 @@ struct TourView: View {
     }
 
     private var welcome: some View {
-        VStack(spacing: 17) {
-            BrandMark(size: 52)
+        VStack(spacing: 14) {
+            Image(systemName: "waveform").font(.system(size: 40, weight: .bold)).accessibilityHidden(true)
             VStack(spacing: 7) {
                 Text(step.title).font(.system(size: 25, weight: .bold))
                 Text("話した内容を整えて、カーソルの位置に入力します。").foregroundStyle(.secondary)
@@ -157,17 +157,17 @@ struct TourView: View {
             LoginView(app: app)
                 .padding(.top, 6)
             if !app.message.isEmpty { notice }
-            if !app.addingWorkspace && app.cliState == .ready {
+            if app.configured {
                 Button { app.tour = .access } label: {
-                    Text("このプロファイルで続ける").frame(maxWidth: .infinity)
-                }.buttonStyle(ContinueButton()).disabled(app.selected == nil || app.loginBusy)
+                    Text(app.provider == .chatGPT ? "続ける" : "このプロファイルで続ける").frame(maxWidth: .infinity)
+                }.buttonStyle(ContinueButton()).disabled(app.loginBusy)
             }
-            Text("音声はこの Mac で文字に変換し、テキストを選択した Databricks ワークスペースに送ります。")
+            Text(app.privacyNote)
                 .font(.callout).foregroundStyle(.secondary).lineSpacing(2).multilineTextAlignment(.center)
         }
         .padding(30).frame(width: 480)
-        .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 23))
-        .shadow(color: .black.opacity(0.07), radius: 28, y: 10)
+        .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 18))
+        .shadow(color: .black.opacity(0.04), radius: 24, y: 8)
         .frame(maxWidth: .infinity, maxHeight: .infinity).padding(.top, 50)
     }
 
@@ -212,7 +212,7 @@ struct TourView: View {
                     Text(step.sample(language: app.language)).font(.system(size: 16, weight: .medium)).lineSpacing(6)
                         .padding(18).frame(maxWidth: .infinity, alignment: .leading)
                         .background(.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 14))
-                    Text("練習でも文字は Unity Gateway に送られます。結果はこの画面だけに表示します。")
+                    Text("練習でも文字起こしを \(app.service) に送り、\(app.provider == .chatGPT ? "ChatGPT の利用枠を使います" : "推論料金がかかります")。結果はこの画面だけに表示します。")
                         .font(.callout).foregroundStyle(.secondary).lineSpacing(3)
                 }
             default: EmptyView()
@@ -235,8 +235,10 @@ struct TourView: View {
     }
 
     private var notice: some View {
-        ScrollView { Text(app.message).foregroundStyle(.secondary).textSelection(.enabled) }
-            .frame(maxHeight: 46)
+        ScrollView {
+            Text(app.message).foregroundStyle(.secondary).textSelection(.enabled)
+            if app.showUsage { usageLink }
+        }.frame(maxHeight: app.showUsage ? 70 : 46)
     }
 
     @ViewBuilder private var illustration: some View {
