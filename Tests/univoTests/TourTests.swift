@@ -142,6 +142,13 @@ func renderScreens() async throws {
     let path = try #require(ProcessInfo.processInfo.environment["VOICE_UI_DIR"])
     _ = NSApplication.shared
     let app = univo.App()
+    let defaults = UserDefaults.standard
+    let saved = ["model", "effort", "chatGPTModel", "language", "workspace"].map { ($0, defaults.object(forKey: $0)) }
+    defer {
+        for (key, value) in saved { defaults.set(value, forKey: key) }
+    }
+    app.databricksModel = DatabricksProvider.recommendedModel
+    app.databricksEffort = DatabricksProvider.recommendedEffort
     app.provider = .databricks
     app.cliState = .ready
     app.profiles = [Workspace(name: "univo-example-workspace-00000001", host: "https://example-workspace.cloud.databricks.com")]
@@ -224,10 +231,13 @@ func renderScreens() async throws {
     window.appearance = NSAppearance(named: .darkAqua)
     app.tour = .welcome
     try await snapshot("chatgpt-dark")
-    app.chatGPT = try sampleSession()
+    let session = try sampleSession()
+    app.chatGPTModel = try #require(session.models.first?.slug)
+    app.chatGPT = session
     try await snapshot("chatgpt-connected")
     app.tour = nil
     app.pane = .advanced
+    #expect(session.models.contains { $0.slug == app.chatGPTModel })
     try await snapshot("chatgpt-advanced")
     app.tour = .translation
     try await snapshot("chatgpt-practice")
