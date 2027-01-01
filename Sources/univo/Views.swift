@@ -306,32 +306,74 @@ struct Keycaps: View {
 
 struct RecordingView: View {
     let app: App
+
+    static func size(for target: Locale?) -> CGSize {
+        CGSize(width: 284, height: target == nil ? 56 : 98)
+    }
+
     var body: some View {
-        HStack(spacing: 12) {
-            Button { app.cancel() } label: { Image(systemName: "xmark.circle.fill").font(.title2) }
-                .help("キャンセル").accessibilityLabel("キャンセル")
-            if case let .recording(run, clip, started) = app.phase {
-                Text(run.mode.title)
-                TimelineView(.periodic(from: started, by: 0.08)) { context in
-                    let seconds = max(0, Int(context.date.timeIntervalSince(started)))
-                    let volume = min(1, CGFloat(clip.level) * 6)
-                    HStack(spacing: 3) {
-                        ForEach(0..<9) { i in
-                            Capsule().fill(.mint).frame(width: 3, height: 4 + volume * CGFloat([6,15,9,20,14,23,7,16,9][i]))
-                        }
-                    }.accessibilityHidden(true)
-                    Text(String(format: "%d:%02d", seconds / 60, seconds % 60)).monospacedDigit()
-                }
-                Button { app.stopRecording() } label: {
-                    Image(systemName: "stop.circle.fill").font(.title).foregroundStyle(.red)
-                }.accessibilityLabel("録音を停止")
-            } else {
+        if case let .recording(run, clip, started) = app.phase {
+            TimelineView(.periodic(from: started, by: 0.08)) { context in
+                recording(target: run.formatter.target, elapsed: context.date.timeIntervalSince(started), level: clip.level)
+            }
+        } else {
+            bar(target: app.phase.target) {
                 ProgressView().controlSize(.small)
-                Text(app.phase.status)
+                Text(app.phase.status).fontWeight(.medium)
+                Spacer(minLength: 0)
             }
         }
-        .buttonStyle(.plain).font(.headline).foregroundStyle(.white).colorScheme(.dark)
-        .frame(width: 312, height: 48).background(.black.opacity(0.9), in: Capsule())
-        .frame(width: 340, height: 60)
+    }
+
+    func recording(target: Locale?, elapsed: TimeInterval, level: Float) -> some View {
+        let seconds = max(0, Int(elapsed))
+        let volume = min(1, CGFloat(level) * 6)
+        let peaks: [CGFloat] = [5, 12, 7, 17, 11, 21, 8, 15, 6, 10, 4]
+        return bar(target: target) {
+            HStack(spacing: 3) {
+                ForEach(peaks.indices, id: \.self) { i in
+                    Capsule().frame(width: 3, height: 3 + volume * peaks[i])
+                }
+            }.accessibilityHidden(true)
+            Text(String(format: "%d:%02d", seconds / 60, seconds % 60))
+                .font(.system(size: 13, weight: .medium, design: .rounded)).monospacedDigit().fixedSize()
+                .accessibilityLabel(target == nil ? "音声入力" : "翻訳")
+                .accessibilityValue("録音中、\(seconds / 60)分\(seconds % 60)秒")
+            Spacer(minLength: 0)
+            Button { app.stopRecording() } label: {
+                Image(systemName: "checkmark").foregroundStyle(.black)
+                    .frame(width: 30, height: 30).background(.white, in: Circle())
+            }.help("録音を停止").accessibilityLabel("録音を停止")
+        }
+    }
+
+    private func bar(target: Locale?, @ViewBuilder content: () -> some View) -> some View {
+        let size = Self.size(for: target)
+        return VStack(spacing: 7) {
+            if let target {
+                HStack(spacing: 8) {
+                    Label("翻訳先", systemImage: "globe").foregroundStyle(.white.opacity(0.76))
+                    Text(LanguagePicker.name(target.identifier)).fontWeight(.semibold)
+                }
+                .font(.system(size: 13)).lineLimit(1).minimumScaleFactor(0.85)
+                .padding(.horizontal, 13).frame(height: 35)
+                .background(Color(white: 0.11), in: RoundedRectangle(cornerRadius: 11))
+                .accessibilityElement(children: .combine)
+            }
+            HStack(spacing: 8) {
+                Button { app.cancel() } label: {
+                    Image(systemName: "xmark").frame(width: 30, height: 30)
+                        .background(.white.opacity(0.16), in: Circle())
+                }.help("キャンセル").accessibilityLabel("キャンセル")
+                Spacer(minLength: 0)
+                content()
+            }
+            .font(.system(size: 13, weight: .semibold)).buttonStyle(.plain)
+            .padding(.horizontal, 7).frame(width: 216, height: 44)
+            .background(.black.opacity(0.94), in: Capsule())
+        }
+        .foregroundStyle(.white).colorScheme(.dark)
+        .shadow(color: .black.opacity(0.22), radius: 4, y: 2)
+        .frame(width: size.width, height: size.height)
     }
 }

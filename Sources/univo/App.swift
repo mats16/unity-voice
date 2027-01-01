@@ -136,7 +136,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return window
     }()
     @ObservationIgnored private lazy var hud: NSPanel = {
-        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 340, height: 60), styleMask: [.borderless, .nonactivatingPanel],
+        let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
                             backing: .buffered, defer: false)
         panel.level = .floating
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
@@ -415,6 +415,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         discard.isHidden = !busy
         copy.isEnabled = !latest.isEmpty
         if busy {
+            hud.setContentSize(RecordingView.size(for: phase.target))
             if let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main {
                 hud.setFrameOrigin(NSPoint(x: screen.visibleFrame.midX - hud.frame.width / 2, y: screen.visibleFrame.minY + 36))
             }
@@ -465,7 +466,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func applicationWillTerminate(_ notification: Notification) { cancelSignIn(); cancel() }
     @objc func cancel() {
         switch phase {
-        case let .recording(_, clip, _), let .recognizing(clip): clip.discard()
+        case let .recording(_, clip, _), let .recognizing(_, clip): clip.discard()
         default: break
         }
         work?.cancel()
@@ -513,7 +514,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         message = ""
         practiceText = ""
-        phase = .preparing
+        phase = .preparing(run)
         work = Task {
             let allowed = await AVCaptureDevice.requestAccess(for: .audio)
             guard !Task.isCancelled else { return }
@@ -530,7 +531,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func stopRecording() {
         guard case let .recording(run, clip, _) = phase else { return }
         work?.cancel()
-        phase = .recognizing(clip)
+        phase = .recognizing(run, clip)
         work = Task {
             do {
                 try Task.checkCancellation()

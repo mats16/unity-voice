@@ -17,7 +17,15 @@ struct RecordingRun {
 }
 
 enum RecordingPhase {
-    case idle, preparing, recording(RecordingRun, Clip, Date), recognizing(Clip), formatting(RecordingRun)
+    case idle, preparing(RecordingRun), recording(RecordingRun, Clip, Date), recognizing(RecordingRun, Clip), formatting(RecordingRun)
+
+    var target: Locale? {
+        switch self {
+        case .idle: nil
+        case .preparing(let run), .recording(let run, _, _), .recognizing(let run, _), .formatting(let run):
+            run.formatter.target
+        }
+    }
 
     var status: String {
         switch self {
