@@ -1,6 +1,6 @@
 import AppKit
 import Testing
-@testable import univo
+@testable import UnityVoice
 @testable import VoiceCore
 
 private let profile = ProcessInfo.processInfo.environment["VOICE_CONTEXT_PROFILE"]

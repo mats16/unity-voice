@@ -52,7 +52,7 @@ extension App.Provider {
     var logo: NSImage? {
         let bundle: Bundle?
         if Bundle.main.bundleURL.pathExtension == "app" {
-            bundle = Bundle.main.url(forResource: "univo_univo", withExtension: "bundle").flatMap(Bundle.init(url:))
+            bundle = Bundle.main.url(forResource: "UnityVoice_UnityVoice", withExtension: "bundle").flatMap(Bundle.init(url:))
         } else {
             bundle = .module
         }

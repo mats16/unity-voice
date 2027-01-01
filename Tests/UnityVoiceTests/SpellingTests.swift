@@ -1,5 +1,5 @@
 import Testing
-@testable import univo
+@testable import UnityVoice
 
 @Test func screenSpellingOnlyCorrectsSpokenTerms() {
     let context = Spelling(terms: ["useTaskStore", "User_ID", "佐藤", "otherSecret"])

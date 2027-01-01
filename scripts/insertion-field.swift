@@ -5,7 +5,7 @@ let app = NSApplication.shared
 app.setActivationPolicy(.regular)
 let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 160),
                       styleMask: .titled, backing: .buffered, defer: false)
-window.title = "univo 自動入力テスト"
+window.title = "Unity Voice 自動入力テスト"
 window.center()
 let frame = window.contentView!.bounds
 if CommandLine.arguments.last == "web" {

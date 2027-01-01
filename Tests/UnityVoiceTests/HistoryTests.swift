@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import univo
+@testable import UnityVoice
 
 @MainActor
 struct HistoryTests {

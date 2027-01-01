@@ -45,7 +45,7 @@
 
 ## 再現手順
 
-[比較テスト](../Tests/univoTests/ContextBenchmark.swift)は合成データのみを使います。アプリと違い、比較のために合成画像やその全文も送信します。実行には認証済みの Databricks CLI の OAuth プロファイルと推論料金が必要です。下の順に16回、20回、32回、48回、10回のリクエストを行います。調整時の例も現在の抽出処理と指示で実行します。候補語方式だけを測る場合は compareContext に `VOICE_CONTEXT_TERMS_ONLY=1` を指定します。
+[比較テスト](../Tests/UnityVoiceTests/ContextBenchmark.swift)は合成データのみを使います。アプリと違い、比較のために合成画像やその全文も送信します。実行には認証済みの Databricks CLI の OAuth プロファイルと推論料金が必要です。下の順に16回、20回、32回、48回、10回のリクエストを行います。調整時の例も現在の抽出処理と指示で実行します。候補語方式だけを測る場合は compareContext に `VOICE_CONTEXT_TERMS_ONLY=1` を指定します。
 
 ```sh
 unset VOICE_TEST_PROFILE VOICE_TRANSLATION_PROFILE VOICE_CONTEXT_TERMS_ONLY VOICE_CONTEXT_MIXED VOICE_CONTEXT_HOLDOUT

@@ -1,6 +1,6 @@
 import AppKit
 import Testing
-@testable import univo
+@testable import UnityVoice
 
 struct WindowTextTests {
     let frame = CGRect(x: 100, y: 50, width: 800, height: 600)

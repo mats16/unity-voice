@@ -13,7 +13,7 @@ enum TourStep: Int, CaseIterable {
 
     var title: String {
         switch self {
-        case .welcome: "univo へようこそ"
+        case .welcome: "Unity Voice へようこそ"
         case .access: "声を入力する準備"
         case .keys: "キーを押してみましょう"
         case .message: "言い直しても、大丈夫。"
@@ -52,10 +52,8 @@ enum TourStep: Int, CaseIterable {
 struct BrandMark: View {
     let size: CGFloat
     var body: some View {
-        Image(systemName: "waveform")
-            .font(.system(size: size * 0.57, weight: .semibold))
-            .foregroundStyle(.white).frame(width: size, height: size)
-            .background(.black.gradient, in: RoundedRectangle(cornerRadius: size * 0.29))
+        Image(nsImage: NSApplication.shared.applicationIconImage)
+            .resizable().scaledToFit().frame(width: size, height: size)
             .accessibilityHidden(true)
     }
 }
@@ -157,7 +155,7 @@ struct TourView: View {
     private var welcome: some View {
         VStack(spacing: 14) {
             if !app.showingDatabricks {
-                Image(systemName: "waveform").font(.system(size: 40, weight: .bold)).accessibilityHidden(true)
+                BrandMark(size: 58)
                 VStack(spacing: 7) {
                     Text(step.title).font(.system(size: 25, weight: .bold))
                     Text("話した内容を整えて、カーソルの位置に入力します。").foregroundStyle(.secondary)
@@ -200,7 +198,7 @@ struct TourView: View {
                     Text("キーを試すにはアクセシビリティを許可してください。").foregroundStyle(.secondary)
                     Button("アクセシビリティを許可") { app.allowAccessibility() }
                 } else if app.modifierState == .unavailable {
-                    Text("キーを検出できません。univo を開き直してください。").foregroundStyle(.orange)
+                    Text("キーを検出できません。Unity Voice を開き直してください。").foregroundStyle(.orange)
                 } else if app.shortcutVerified {
                     Label("キーを確認できました", systemImage: "checkmark.circle.fill").foregroundStyle(.blue)
                 } else if app.shortcutStyle == .capsLock {

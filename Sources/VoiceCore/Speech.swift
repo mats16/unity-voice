@@ -67,7 +67,7 @@ private final class RecordingFile {
 
     func makeQueue(format: inout AudioStreamBasicDescription) throws -> AudioQueueRef {
         var queue: AudioQueueRef?
-        let status = AudioQueueNewInputWithDispatchQueue(&queue, &format, 0, DispatchQueue(label: "univo.recording")) {
+        let status = AudioQueueNewInputWithDispatchQueue(&queue, &format, 0, DispatchQueue(label: "unity-voice.recording")) {
             queue, buffer, _, _, _ in self.append(queue, buffer)
         }
         guard status == noErr, let queue else { throw SpeechError.notRecording }

@@ -72,12 +72,17 @@ struct SettingsView: View {
         }
     }
 
+    private var brand: some View {
+        HStack(spacing: 6) {
+            BrandMark(size: 36)
+            Text("Unity Voice").font(.system(size: 16, weight: .semibold))
+        }
+    }
+
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 5) {
-            HStack(spacing: 10) {
-                BrandMark(size: 30)
-                Text("univo").font(.system(size: 16, weight: .semibold))
-            }.padding(.leading, 10).padding(.bottom, 23)
+            brand.padding(.leading, 6).padding(.bottom, 17)
+                .opacity(app.preferences == nil ? 1 : 0)
             ForEach([App.Pane.home, .history, .dictionary], id: \.self) { page in
                 navigationButton(page.rawValue, page.icon, selected: app.pane == page) {
                     app.pane = page
@@ -147,7 +152,8 @@ struct SettingsView: View {
 
     private func preferences(_ page: App.Preferences) -> some View {
         HStack(spacing: 0) {
-            VStack(spacing: 2) {
+            VStack(alignment: .leading, spacing: 2) {
+                brand.padding(.leading, 6).padding(.bottom, 16)
                 ForEach([App.Preferences.account, .general], id: \.self) { tab in
                     navigationButton(tab.rawValue, tab.icon, selected: page == tab || (tab == .general && page == .advanced)) {
                         if tab != page { app.presentPreferences(tab) }
@@ -315,7 +321,7 @@ struct PermissionsView: View {
             else { Button("許可する") { app.allowAccessibility() }.buttonStyle(.borderedProminent).disabled(app.busy) }
         }
         if app.modifierState == .unavailable {
-            Text("キーを検出できません。univo を開き直してください。").foregroundStyle(.orange)
+            Text("キーを検出できません。Unity Voice を開き直してください。").foregroundStyle(.orange)
         }
     }
     private var allowed: some View {
@@ -432,7 +438,7 @@ private struct MicrophonePicker: View {
         } else if missing {
             "再接続するか、別のマイクを選んでください。"
         } else {
-            "univo だけでこのマイクを使います。"
+            "Unity Voice だけでこのマイクを使います。"
         }
         SettingRow("使用するマイク", note) {
             let choices = [("", defaultName.map { "\(system)（\($0)）" } ?? system)]
