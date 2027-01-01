@@ -79,7 +79,7 @@ struct SettingsView: View {
             }
             Spacer()
             Button { app.startTour() } label: {
-                Label("セットアップツアー", systemImage: "play.circle")
+                Label(app.pausedPractice == nil ? "セットアップツアー" : "練習に戻る", systemImage: "play.circle")
             }.buttonStyle(.plain).disabled(app.busy || app.loginBusy)
                 .padding(.leading, 10).padding(.bottom, 12)
         }
@@ -414,6 +414,7 @@ struct RecordingView: View {
                     Image(systemName: "xmark").frame(width: 30, height: 30)
                         .background(.white.opacity(0.16), in: Circle())
                 }.help("キャンセル").accessibilityLabel("キャンセル")
+                    .disabled(!app.phase.canCancel)
                 Spacer(minLength: 0)
                 content()
             }

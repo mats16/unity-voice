@@ -20,6 +20,12 @@ extension AppPreferenceTests {
         app.targetLanguage = "ja_JP"
         #expect(RecordingPhase.preparing(run).target?.identifier == "en_GB")
         #expect(RecordingPhase.formatting(run).target?.identifier == "en_GB")
+        #expect(RecordingPhase.formatting(run).canCancel)
+        #expect(!RecordingPhase.inserting(run).canCancel)
+        #expect(RecordingPhase.inserting(run).target?.identifier == "en_GB")
+        app.message = "入力しました。"
+        app.cancel()
+        #expect(app.message == "入力しました。")
         let dictate = try #require(app.makeRecordingRun(.dictate))
         #expect(RecordingPhase.preparing(dictate).target == nil)
         #expect(RecordingPhase.formatting(dictate).target == nil)

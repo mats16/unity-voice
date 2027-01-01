@@ -176,6 +176,46 @@ struct AppPreferenceTests {
         #expect((normal.provider as? DatabricksProvider)?.expectedHost == workspace.host)
     }
 
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["VOICE_UI_DIR"] != nil))
+    func renderScreensPracticeRecovery() async throws {
+        _ = NSApplication.shared
+        let app = univo.App()
+        app.provider = .chatGPT
+        app.chatGPT = try sampleSession()
+        app.tour = .list
+        app.practiceText = "メモ"
+        let run = try #require(app.makeRecordingRun(.dictate))
+        let unavailable = RecordingRun(provider: run.provider, formatter: run.formatter, delivery: .external(nil))
+        defer { app.settings.close() }
+        for output in ["整文結果", nil] {
+            await app.deliver(unavailable, words: "原文", output: output)
+            #expect(app.tour == nil && app.pane == .result && app.latest == (output ?? "原文"))
+            app.startTour()
+            #expect(app.tour == .list && app.practiceText == "メモ")
+        }
+        app.showResult()
+        app.chatGPT = nil
+        app.toggleRecording(.dictate)
+        #expect(app.pane == .account && !app.busy)
+        app.startTour()
+        #expect(app.tour == .list && app.practiceText == "メモ")
+        app.toggleRecording(.dictate)
+        #expect(app.tour == nil && app.pane == .account)
+        app.startTour()
+        #expect(app.tour == .list && app.practiceText == "メモ")
+        let savedModel = UserDefaults.standard.string(forKey: "chatGPTModel")
+        defer { UserDefaults.standard.set(savedModel, forKey: "chatGPTModel") }
+        app.chatGPT = try sampleSession()
+        app.chatGPTModel = ""
+        app.toggleRecording(.dictate)
+        #expect(!app.busy && app.tour == nil && app.pane == .advanced)
+        app.startTour()
+        #expect(app.tour == .list && app.practiceText == "メモ")
+        app.openSettings()
+        app.settings.close()
+        #expect(app.pausedPractice == nil && app.practiceText.isEmpty)
+    }
+
     @Test func workspaceChoiceIsExplicitAndBackKeepsTheSavedEndpoint() throws {
         _ = NSApplication.shared
         let app = univo.App()

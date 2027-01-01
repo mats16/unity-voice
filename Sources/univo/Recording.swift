@@ -17,14 +17,21 @@ struct RecordingRun {
 }
 
 enum RecordingPhase {
-    case idle, preparing(RecordingRun), recording(RecordingRun, Clip, Date), recognizing(RecordingRun, Clip), formatting(RecordingRun)
+    case idle, preparing(RecordingRun), recording(RecordingRun, Clip, Date), recognizing(RecordingRun, Clip), formatting(RecordingRun), inserting(RecordingRun)
+
+    var canCancel: Bool {
+        switch self {
+        case .idle, .inserting: false
+        case .preparing, .recording, .recognizing, .formatting: true
+        }
+    }
 
     var target: Locale? { run?.formatter.target }
 
     var run: RecordingRun? {
         switch self {
         case .idle: nil
-        case .preparing(let run), .recording(let run, _, _), .recognizing(let run, _), .formatting(let run):
+        case .preparing(let run), .recording(let run, _, _), .recognizing(let run, _), .formatting(let run), .inserting(let run):
             run
         }
     }
@@ -32,6 +39,7 @@ enum RecordingPhase {
     var status: String {
         switch self {
         case .idle: "待機中"
+        case .inserting: "入力中"
         case .preparing: "マイクを準備中"
         case .recording: "録音中"
         case .recognizing: "文字起こし中"

@@ -39,6 +39,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
         didSet { message = ""; practiceText = ""; updateMenu() }
     }
     var practiceText = ""
+    private(set) var pausedPractice: (step: TourStep, text: String)?
     private var activeTour: TourStep? {
         if tour?.mode != nil && !settings.isKeyWindow { return nil }
         return tour
@@ -442,6 +443,12 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
         }
     }
 
+    private func canStartRecording(_ mode: Mode) -> Bool {
+        guard !busy else { return false }
+        guard let activeTour else { return true }
+        return activeTour.mode == mode
+    }
+
     private func updateMenu() {
         item.button?.image = NSImage(systemSymbolName: recording ? "record.circle.fill" : "waveform", accessibilityDescription: "univo")
         item.button?.contentTintColor = recording ? .systemRed : nil
@@ -449,13 +456,13 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
         translateItem.title = "翻訳を開始"
         translateItem.isHidden = busy
         for (mode, entry) in [(Mode.dictate, start), (.translate, translateItem)] {
-            entry.isEnabled = recording || (!busy && (activeTour == nil || activeTour?.mode == mode))
+            entry.isEnabled = recording || canStartRecording(mode)
             if !busy && modifierState == .ready {
                 let label = shortcutStyle.keys(for: mode).joined(separator: " + ")
                 entry.title += "　\(label)"
             }
         }
-        discard.isHidden = !busy
+        discard.isHidden = !phase.canCancel
         copy.isEnabled = !latest.isEmpty
         if busy {
             hud.setContentSize(RecordingView.size(for: phase.target))
@@ -468,26 +475,40 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
 
     @objc func openSettings() { open(.general) }
     @objc func showResult() { open(.result) }
+
+    private func selectPane(_ page: Pane) {
+        if let tour, tour.mode != nil { pausedPractice = (tour, practiceText) }
+        tour = nil
+        pane = page
+    }
+
     private func open(_ page: Pane) {
-        if !busy && !loginBusy {
-            tour = nil
-            pane = page
+        if !busy && !loginBusy { selectPane(page) }
+        showSettings()
+    }
+
+    @objc func startTour() {
+        guard !busy, !loginBusy else { return }
+        if let pausedPractice {
+            tour = pausedPractice.step
+            practiceText = pausedPractice.text
+            self.pausedPractice = nil
+        } else if tour?.mode == nil {
+            shortcutVerified = false
+            tour = .welcome
         }
         showSettings()
     }
-    @objc func startTour() {
-        guard !busy, !loginBusy else { return }
-        shortcutVerified = false
-        tour = .welcome
-        showSettings()
-    }
+
     func finishTour() {
         guard !busy, !loginBusy else { return }
         UserDefaults.standard.set(true, forKey: "tourCompleted")
+        tour = nil
         open(configured ? .general : .account)
     }
     func windowWillClose(_ notification: Notification) {
         cancelSignIn()
+        pausedPractice = nil
         if tour != nil {
             if case .practice = phase.run?.delivery { cancel() }
             tour = nil
@@ -545,6 +566,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
     }
     func applicationWillTerminate(_ notification: Notification) { cancelSignIn(); cancel() }
     @objc func cancel() {
+        guard phase.canCancel else { return }
         switch phase {
         case let .recording(_, clip, _), let .recognizing(_, clip): clip.discard()
         default: break
@@ -578,11 +600,10 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
 
     func toggleRecording(_ mode: Mode) {
         if recording { stopRecording(); return }
-        guard !busy, !loginBusy, !confirmPlan, cliState != .installing else { return }
-        if let activeTour, activeTour.mode != mode { return }
+        guard canStartRecording(mode), !loginBusy, !confirmPlan, cliState != .installing else { return }
         if provider == .databricks && DatabricksCLI.executable == nil { cliState = .missing }
         guard let run = makeRecordingRun(mode) else {
-            if tour != nil { tour = .welcome } else { pane = .account }
+            selectPane(.account)
             message = provider.labels.connectionPrompt
             showSettings()
             return
@@ -630,6 +651,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
                     throw error
                 }
                 try Task.checkCancellation()
+                phase = .inserting(run)
                 await deliver(run, words: words, output: result.text)
                 try Task.checkCancellation()
                 phase = .idle
@@ -648,21 +670,17 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
             raw = words
             latest = output ?? words
             resultTitle = output == nil ? "文字起こし" : run.mode.title
-            guard let output else { tour = nil; pane = .result; return }
+            guard let output else { selectPane(.result); return }
             let insertion = await target?.insert(output) ?? .unavailable
             guard !Task.isCancelled else { return }
-            switch insertion {
-            case .inserted:
+            if insertion == .inserted {
                 message = "入力しました。"
                 return
-            case .unconfirmed:
-                tour = nil
-                message = "入力結果を確認できません。貼り付ける前に入力欄を確認してください。"
-            case .unavailable:
-                tour = nil
-                message = "入力先を確認できませんでした。結果をコピーして貼り付けてください。"
             }
-            pane = .result
+            selectPane(.result)
+            message = insertion == .unconfirmed
+                ? "入力結果を確認できません。貼り付ける前に入力欄を確認してください。"
+                : "入力先を確認できませんでした。結果をコピーして貼り付けてください。"
             showSettings()
         }
     }
