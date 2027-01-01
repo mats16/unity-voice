@@ -115,11 +115,25 @@ struct AppPreferenceTests {
         #expect(app.shortcutVerified)
         #expect(!app.busy)
         app.tour = .translation
+        final class PracticeWindow: NSWindow {
+            var focused = true
+            override var isKeyWindow: Bool { focused }
+        }
+        let window = PracticeWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 120),
+                                    styleMask: .titled, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let editor = NSTextView(frame: window.contentView!.bounds)
+        window.contentView = editor
+        window.makeFirstResponder(editor)
+        app.settings = window
         app.toggleRecording(.dictate)
         #expect(!app.busy && app.tour == .translation)
         app.cliState = .ready
         app.profiles = [workspace]
         app.selectedWorkspace = workspace
+        editor.insertText("前🍎後", replacementRange: editor.selectedRange())
+        editor.setSelectedRange(NSRange(location: 1, length: 2))
         let practice = try #require(app.makeRecordingRun(.translate))
         guard case .practice = practice.delivery else {
             Issue.record("ツアー中に外部入力が有効になっています")
@@ -128,9 +142,19 @@ struct AppPreferenceTests {
         #expect((practice.provider as? DatabricksProvider)?.expectedHost == workspace.host)
         #expect(practice.formatter.target?.identifier == app.targetLanguage)
         await app.deliver(practice, words: "こんにちは", output: "Hello")
-        #expect(app.practiceText == "Hello")
-        await app.deliver(practice, words: "未翻訳", output: nil)
-        #expect(app.practiceText.isEmpty)
+        #expect(editor.string == "前Hello後")
+        #expect(editor.selectedRange() == NSRange(location: 6, length: 0))
+        let next = try #require(app.makeRecordingRun(.translate))
+        await app.deliver(next, words: "世界", output: " world")
+        #expect(editor.string == "前Hello world後")
+        let moved = try #require(app.makeRecordingRun(.translate))
+        editor.setSelectedRange(NSRange(location: 0, length: 0))
+        await app.deliver(moved, words: "移動", output: "Moved")
+        await app.deliver(moved, words: "未翻訳", output: nil)
+        #expect(editor.string == "前Hello world後")
+        window.focused = false
+        let external = try #require(app.makeRecordingRun(.dictate))
+        if case .practice = external.delivery { Issue.record("背面のツアーに入力しようとしています") }
         app.tour = .done
         #expect(app.practiceText.isEmpty)
         #expect(app.raw == "元の発話" && app.latest == "直前の翻訳")
@@ -282,6 +306,12 @@ struct AppPreferenceTests {
             app.tour = step
             if step == .keys { app.hotKeyPressed(.dictate) }
             try await snapshot(String(describing: step))
+            if step.mode != nil {
+                let editor = try #require(window.firstResponder as? NSTextView)
+                #expect(editor.isEditable && editor.string.isEmpty)
+                editor.insertText("明日の打ち合わせは4時からです。", replacementRange: editor.selectedRange())
+                if step == .message { try await snapshot("practice-filled") }
+            }
         }
         app.tour = .welcome
         app.databricksRoute = .newWorkspace

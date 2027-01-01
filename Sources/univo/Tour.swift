@@ -100,6 +100,7 @@ struct ContinueButton: ButtonStyle {
 struct TourView: View {
     @Bindable var app: App
     let step: TourStep
+    @FocusState private var practiceFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -224,7 +225,7 @@ struct TourView: View {
                     Text(step.sample(language: app.language)).font(.system(size: 16, weight: .medium)).lineSpacing(6)
                         .padding(18).frame(maxWidth: .infinity, alignment: .leading)
                         .background(.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 14))
-                    Text("練習でも文字起こしを \(app.provider.labels.service) に送り、\(app.provider.labels.practiceCost)。結果はこの画面だけに表示します。")
+                    Text("練習でも文字起こしを \(app.provider.labels.service) に送り、\(app.provider.labels.practiceCost)。結果は右の入力欄に入ります。")
                         .font(.callout).foregroundStyle(.secondary).lineSpacing(3)
                 }
             default: EmptyView()
@@ -278,25 +279,22 @@ struct TourView: View {
             }
         } else {
             VStack(alignment: .leading, spacing: 16) {
-                Label(step == .list ? "メモ" : step == .translation ? "翻訳" : "メッセージ",
-                      systemImage: step == .list ? "list.bullet" : step == .translation ? "globe" : "bubble.left")
-                    .font(.headline)
-                Divider()
-                if step == .message {
-                    Text("明日の打ち合わせ、何時にしましょうか？")
-                        .padding(12).background(.black.opacity(0.045), in: RoundedRectangle(cornerRadius: 13))
-                }
-                ScrollView {
+                HStack {
+                    Text("練習用の入力欄").font(.headline)
+                    Spacer()
                     if app.busy {
                         Label(app.phase.status, systemImage: "waveform").foregroundStyle(.blue)
-                    } else {
-                        Text(app.practiceText.isEmpty ? "ここに練習の結果が表示されます" : app.practiceText)
-                            .textSelection(.enabled).lineSpacing(4).foregroundStyle(app.practiceText.isEmpty ? .secondary : .primary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
-                .padding(13).frame(height: 136)
-                .overlay(RoundedRectangle(cornerRadius: 11).stroke(app.recording ? Color.blue : .black.opacity(0.14)))
+                TextEditor(text: $app.practiceText)
+                    .font(.system(size: 16))
+                    .scrollContentBackground(.hidden)
+                    .focused($practiceFocused)
+                    .accessibilityLabel("練習用の入力欄")
+                    .padding(10).frame(height: 160)
+                    .overlay(RoundedRectangle(cornerRadius: 11)
+                        .stroke(practiceFocused ? Color.accentColor : .black.opacity(0.18), lineWidth: practiceFocused ? 2 : 1))
+                    .task(id: step) { practiceFocused = true }
             }.padding(22).frame(width: 358)
                 .background(.white, in: RoundedRectangle(cornerRadius: 20))
                 .shadow(color: .black.opacity(0.12), radius: 24, y: 12)

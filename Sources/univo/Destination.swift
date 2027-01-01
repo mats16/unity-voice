@@ -79,3 +79,27 @@ struct Destination {
         return .unconfirmed
     }
 }
+
+@MainActor
+struct PracticeDestination {
+    private let field: NSTextView
+    private let selection: Destination.Selection
+
+    init?(_ window: NSWindow) {
+        guard window.isKeyWindow, let field = window.firstResponder as? NSTextView,
+              field.isEditable, !field.isFieldEditor, !field.hasMarkedText(),
+              field.selectedRanges.count == 1 else { return nil }
+        let range = field.selectedRange()
+        guard let selection = Destination.Selection(range: CFRange(location: range.location, length: range.length),
+                                                     text: (field.string as NSString).substring(with: range)) else { return nil }
+        self.field = field
+        self.selection = selection
+    }
+
+    func insert(_ text: String) -> Bool {
+        guard let window = field.window, let now = Self(window),
+              now.field === field, now.selection == selection else { return false }
+        field.insertText(text, replacementRange: field.selectedRange())
+        return true
+    }
+}

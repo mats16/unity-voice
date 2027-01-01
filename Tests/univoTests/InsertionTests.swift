@@ -27,7 +27,7 @@ struct InsertionTests {
             let target = try #require(Destination.capture())
             try #require(NSWorkspace.shared.frontmostApplication?.processIdentifier == child.processIdentifier)
             let result = await target.insert("日本語🍎\n次の行")
-            #expect(result == .inserted)
+            try #require(result == .inserted)
             #expect(attribute(field, kAXValueAttribute) as? String == "a日本語🍎\n次の行d")
             let moved = await target.insert("重複")
             #expect(moved == .unavailable)

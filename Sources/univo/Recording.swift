@@ -8,7 +8,7 @@ enum Mode: CaseIterable {
 }
 
 struct RecordingRun {
-    enum Delivery { case practice, external(Destination?) }
+    enum Delivery { case practice(PracticeDestination?), external(Destination?) }
 
     let provider: any ModelProvider
     let formatter: TranscriptFormatter
@@ -19,11 +19,13 @@ struct RecordingRun {
 enum RecordingPhase {
     case idle, preparing(RecordingRun), recording(RecordingRun, Clip, Date), recognizing(RecordingRun, Clip), formatting(RecordingRun)
 
-    var target: Locale? {
+    var target: Locale? { run?.formatter.target }
+
+    var run: RecordingRun? {
         switch self {
         case .idle: nil
         case .preparing(let run), .recording(let run, _, _), .recognizing(let run, _), .formatting(let run):
-            run.formatter.target
+            run
         }
     }
 
