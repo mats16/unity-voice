@@ -1,0 +1,29 @@
+# univo
+
+univo is a dictation and translation app for macOS 26+. Use Swift 6.2+ and the macOS 26 SDK or later.
+
+## Where to make changes
+
+- `Sources/VoiceCore/`: speech recognition, Databricks CLI integration, and Unity Gateway requests. Tests: `Tests/VoiceCoreTests/`.
+- `Sources/univo/`: recording through text insertion, shortcuts, settings, and the setup tour. Tests: `Tests/univoTests/`.
+- `Sources/VoiceBench/` and `scripts/`: benchmarks and reports. `Results/` contains historical measurements, not the current app defaults.
+- Update the user-facing `README.md` when changing user interactions or data handling.
+
+## Privacy and text insertion
+
+- Recognize speech on the Mac. Delete temporary audio files on completion or cancellation. Never send audio or selected text off the device.
+- Send only the transcript and editing or translation instructions to the user-selected endpoint. If the profile points to a different endpoint, require the user to select it again. Do not store tokens in the app.
+- Immediately before automatic insertion, verify that the app, input field, selection range, and selected text still match the start of recording. Never retry an unconfirmed insertion. Write to the clipboard only when the user explicitly chooses Copy.
+
+## Verification
+
+Live inference incurs charges. Unless the user requests it and specifies a profile, clear both variables in the shell used for testing:
+
+```sh
+unset VOICE_TEST_PROFILE VOICE_TRANSLATION_PROFILE
+swift test -c release
+```
+
+- Speech recognition: run `./scripts/test-speech.sh` with synthetic Japanese and English speech.
+- Tour or settings UI: set `VOICE_UI_DIR` to an empty directory, run `swift test -c release --filter renderScreens`, and inspect the images.
+- Manual app checks: build with `./scripts/build-app.sh`. It replaces the existing `univo.app`, so keep its signature checks intact.
