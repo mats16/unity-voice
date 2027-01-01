@@ -1,4 +1,5 @@
 import CoreAudio
+import CryptoKit
 import Foundation
 
 package struct Microphone: Identifiable, Sendable {
@@ -23,10 +24,11 @@ package struct Microphone: Identifiable, Sendable {
         var labels: [String: String] = [:]
         var used = Set(groups.keys)
         for (name, group) in groups where group.count > 1 {
-            var number = 0
             for device in group.sorted(by: { $0.id < $1.id }) {
-                repeat { number += 1 } while !used.insert("\(name)（\(number)）").inserted
-                labels[device.id] = "\(name)（\(number)）"
+                let code = SHA256.hash(data: Data(device.id.utf8)).prefix(4).map { String(format: "%02X", $0) }.joined()
+                var label = "\(name)（\(code)）"
+                while !used.insert(label).inserted { label += "′" }
+                labels[device.id] = label
             }
         }
         let devices = inputs.map { Self(id: $0.id, name: labels[$0.id] ?? $0.name) }
