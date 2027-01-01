@@ -139,7 +139,7 @@ public enum DatabricksCLI {
         guard digest == checksum else { throw VoiceError("配布ファイルの検証に失敗しました。インストールを中止しました。") }
 
         let files = FileManager.default
-        let temp = directory.appending(path: ".univo-" + UUID().uuidString)
+        let temp = directory.appending(path: ".unity-voice-" + UUID().uuidString)
         try files.createDirectory(at: temp, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         defer { try? files.removeItem(at: temp) }
 

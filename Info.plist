@@ -2,13 +2,14 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleName</key><string>univo</string>
-    <key>CFBundleExecutable</key><string>univo</string>
+    <key>CFBundleName</key><string>Unity Voice</string>
+    <key>CFBundleIconFile</key><string>AppIcon.icns</string>
+    <key>CFBundleExecutable</key><string>Unity Voice</string>
     <key>CFBundleIdentifier</key><string>local.unity-voice.mac</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>1.1.0</string>
     <key>CFBundleVersion</key><string>2</string>
-    <key>SUFeedURL</key><string>https://github.com/mats16/univo/releases/latest/download/appcast.xml</string>
+    <key>SUFeedURL</key><string>https://github.com/mats16/unity-voice/releases/latest/download/appcast.xml</string>
     <key>SUPublicEDKey</key><string>xYugTWFloHMKFBT2WyXNMXOMH/urV9YD7OMZTu0eRAA=</string>
     <key>SURequireSignedFeed</key><true/>
     <key>SUVerifyUpdateBeforeExtraction</key><true/>

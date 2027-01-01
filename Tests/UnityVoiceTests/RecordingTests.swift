@@ -2,17 +2,17 @@ import AVFoundation
 import SwiftUI
 import Testing
 @testable import VoiceCore
-@testable import univo
+@testable import UnityVoice
 
 extension AppPreferenceTests {
     @Test func microphoneWaitsForDeviceStartAndHonorsCancellation() async throws {
         var checks = 0
-        try await univo.App.waitForMicrophone { checks += 1; return checks == 2 }
+        try await UnityVoice.App.waitForMicrophone { checks += 1; return checks == 2 }
         #expect(checks == 2)
         await #expect(throws: SpeechError.notRecording) {
-            try await univo.App.waitForMicrophone(timeout: .zero) { false }
+            try await UnityVoice.App.waitForMicrophone(timeout: .zero) { false }
         }
-        let start = Task { try await univo.App.waitForMicrophone { true } }
+        let start = Task { try await UnityVoice.App.waitForMicrophone { true } }
         start.cancel()
         await #expect(throws: CancellationError.self) { try await start.value }
     }
@@ -23,12 +23,12 @@ extension AppPreferenceTests {
         let saved = defaults.object(forKey: "microphoneID")
         defer { defaults.set(saved, forKey: "microphoneID") }
         defaults.removeObject(forKey: "microphoneID")
-        let app = univo.App()
+        let app = UnityVoice.App()
         #expect(app.microphoneID.isEmpty)
         app.microphoneID = "test-device"
-        #expect(univo.App().microphoneID == "test-device")
+        #expect(UnityVoice.App().microphoneID == "test-device")
         app.microphoneID = ""
-        #expect(univo.App().microphoneID.isEmpty)
+        #expect(UnityVoice.App().microphoneID.isEmpty)
     }
 
     @Test func microphonePromptsOnlyWhenUndetermined() async {
@@ -38,7 +38,7 @@ extension AppPreferenceTests {
             (.notDetermined, true, true), (.notDetermined, false, false),
         ]
         for (status, answer, allowed) in cases {
-            let result = await univo.App.microphoneAllowed(status) { prompts += 1; return answer }
+            let result = await UnityVoice.App.microphoneAllowed(status) { prompts += 1; return answer }
             #expect(result == allowed, "\(status.rawValue)")
         }
         #expect(prompts == 2)
@@ -46,7 +46,7 @@ extension AppPreferenceTests {
 
     @Test func translationUsesTheLanguageAtStart() throws {
         _ = NSApplication.shared
-        let app = univo.App()
+        let app = UnityVoice.App()
         let defaults = UserDefaults.standard
         let saved = ["targetLanguage", "workspace"].map { ($0, defaults.object(forKey: $0)) }
         defer { for (key, value) in saved { defaults.set(value, forKey: key) } }
@@ -75,7 +75,7 @@ extension AppPreferenceTests {
     func renderScreensHUD() throws {
         _ = NSApplication.shared
         let path = try #require(ProcessInfo.processInfo.environment["VOICE_UI_DIR"])
-        let view = RecordingView(app: univo.App())
+        let view = RecordingView(app: UnityVoice.App())
         for (name, target) in [("dictation", nil), ("translation", Locale(identifier: "en_US")),
                                ("translation-long", Locale(identifier: "zh_Hant_TW"))] {
             let renderer = ImageRenderer(content: view.recording(target: target, elapsed: 76, level: 0.14))

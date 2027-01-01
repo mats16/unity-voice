@@ -2,7 +2,7 @@ import AppKit
 import Carbon.HIToolbox
 import SwiftUI
 import Testing
-@testable import univo
+@testable import UnityVoice
 
 @Test func shortcutsMigrateToFnUnlessCapsLockWasSelected() {
     #expect(ShortcutStyle.initial(saved: nil) == .fn)
@@ -12,7 +12,7 @@ import Testing
 
 @MainActor @Test func shortcutsStayVisibleWhileWaitingForAccess() {
     _ = NSApplication.shared
-    let app = univo.App()
+    let app = UnityVoice.App()
     app.shortcutStyle = .fn
     app.trusted = false
     app.modifierState = app.modifierKeys.configure(trusted: false)

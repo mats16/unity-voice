@@ -2,6 +2,5 @@
 .swiftpm/
 .DS_Store
 decisions.tsv
-Unity Voice.app/
-univo.app/
+/*.app/
 __pycache__/

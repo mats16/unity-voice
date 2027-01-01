@@ -1,6 +1,6 @@
 import AppKit
 import Testing
-@testable import univo
+@testable import UnityVoice
 
 @MainActor @Suite(.serialized, .enabled(if: ProcessInfo.processInfo.environment["VOICE_TEST_INSERTION"] == "1"))
 struct InsertionTests {
