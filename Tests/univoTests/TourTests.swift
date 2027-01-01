@@ -365,22 +365,40 @@ struct AppPreferenceTests {
         let defaults = UserDefaults.standard
         let previous = defaults.string(forKey: "provider")
         let model = defaults.string(forKey: "chatGPTModel")
+        let databricksModel = defaults.string(forKey: "model")
         let workspace = defaults.data(forKey: "workspace")
         defer {
             defaults.set(previous, forKey: "provider")
             defaults.set(model, forKey: "chatGPTModel")
+            defaults.set(databricksModel, forKey: "model")
             defaults.set(workspace, forKey: "workspace")
         }
         defaults.set("databricks", forKey: "provider")
+        app.databricksModel = "test"
         app.provider = .databricks
         app.cliState = .ready
         app.connections = [(try Workspace.newProfile(url: "https://example.cloud.databricks.com"), true)]
         app.selectedWorkspace = app.profiles[0]
-        app.tour = .translation
         let session = try sampleSession()
         for result in [session, nil] {
+            app.databricksRoute = .providers
             app.selectProvider(.chatGPT) {
-                app.windowWillClose(Notification(name: NSWindow.willCloseNotification))
+                #expect(!app.canStartRecording(.dictate))
+                if result == nil { app.cancelSignIn() }
+                else { app.windowWillClose(Notification(name: NSWindow.willCloseNotification)) }
+                #expect(app.loginBusy && app.databricksRoute == .account)
+                app.selectProvider(.chatGPT) {
+                    Issue.record("復元の終了前に別のログインを開始しました")
+                    return session
+                }
+                for mode in Mode.allCases {
+                    #expect(app.canStartRecording(mode))
+                    if DatabricksCLI.executable != nil {
+                        app.hotKeyPressed(mode)
+                        #expect((app.phase.run?.provider as? DatabricksProvider)?.expectedHost == app.profiles[0].host)
+                        app.cancel()
+                    }
+                }
                 await Task.yield()
                 return result
             }
@@ -558,6 +576,14 @@ struct AppPreferenceTests {
         app.connections = [(many[0], true)]
         app.leaveDatabricksRoute()
         try await snapshot("change-service")
+        var pending: CheckedContinuation<ChatGPTSession?, Never>?
+        app.selectProvider(.chatGPT) { await withCheckedContinuation { pending = $0 } }
+        while pending == nil { await Task.yield() }
+        app.cancelSignIn()
+        try await snapshot("databricks-after-cancel")
+        pending?.resume(returning: nil)
+        while app.loginBusy { await Task.yield() }
+        app.leaveDatabricksRoute()
         app.signIn { throw ChatGPTError.logoutRequired }
         while app.loginBusy { await Task.yield() }
         #expect(app.chatGPTNeedsLogout && app.provider == .databricks && app.configured)

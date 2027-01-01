@@ -164,7 +164,7 @@ struct LoginView: View {
     }
 
     @ViewBuilder private var readyContent: some View {
-        if app.loginBusy {
+        if app.loginBusy && !app.canResumeDatabricks {
             loading("プロファイルを読み込み中…")
         } else if app.databricksRoute == .newWorkspace {
             urlEntry

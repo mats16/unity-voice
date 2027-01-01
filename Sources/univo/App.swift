@@ -82,6 +82,10 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
     private var signInTask: Task<Void, Never>?
     private var restoreTask: Task<Void, Never>?
     var restoringChatGPT: Bool { restoreTask != nil }
+    var canResumeDatabricks: Bool {
+        // A cancelled restore can still be saving ChatGPT credentials. Keep account changes locked.
+        restoreTask?.isCancelled == true && provider == .databricks && configured
+    }
     var waitingForBrowser: Bool { signInTask != nil && databricksAttempt == nil }
     var configured: Bool { configuredProvider != nil }
     var privacyNote: String {
@@ -345,6 +349,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
     func cancelSignIn() {
         restoreTask?.cancel()
         signInTask?.cancel()
+        if canResumeDatabricks { databricksRoute = .account }
         if databricksRoute == .newWorkspace {
             databricksRoute = provider == .databricks && selectedWorkspace != nil ? .account : .providers
             message = ""
@@ -500,8 +505,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
         }
     }
 
-    private func canStartRecording(_ mode: Mode) -> Bool {
-        guard !busy else { return false }
+    func canStartRecording(_ mode: Mode) -> Bool {
+        guard !busy, !confirmPlan, cliState != .installing, !loginBusy || canResumeDatabricks else { return false }
         guard let activeTour else { return true }
         return activeTour.mode == mode
     }
@@ -665,7 +670,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
 
     func toggleRecording(_ mode: Mode) {
         if recording { stopRecording(); return }
-        guard canStartRecording(mode), !loginBusy, !confirmPlan, cliState != .installing else { return }
+        guard canStartRecording(mode) else { return }
         if provider == .databricks && DatabricksCLI.executable == nil { cliState = .missing }
         guard let run = makeRecordingRun(mode) else {
             selectPane(.account)
