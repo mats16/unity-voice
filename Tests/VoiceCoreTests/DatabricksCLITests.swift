@@ -35,15 +35,18 @@ import Testing
     #expect(!DatabricksCLI.supportsInstallation(other))
 }
 
-@Test func unlinkedHomebrewCLIIsReusedAfterNormalSearchPaths() async throws {
+@Test(arguments: [false, true])
+func unlinkedHomebrewCLIIsReusedAfterNormalSearchPaths(directoryAlias: Bool) async throws {
     let files = FileManager.default
     let prefix = files.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? files.removeItem(at: prefix) }
-    let bin = prefix.appending(path: "bin")
+    let physicalBin = prefix.appending(path: "bin")
     let opt = prefix.appending(path: "opt/databricks/bin")
-    for directory in [bin, opt] {
+    for directory in [physicalBin, opt] {
         try files.createDirectory(at: directory, withIntermediateDirectories: true)
     }
+    let bin = directoryAlias ? prefix.appending(path: "alias") : physicalBin
+    if directoryAlias { try files.createSymbolicLink(at: bin, withDestinationURL: physicalBin) }
     let brew = bin.appending(path: "brew")
     try """
     #!/bin/sh
@@ -76,6 +79,44 @@ import Testing
     let other = prefix.appending(path: "databricks")
     try files.createSymbolicLink(at: other, withDestinationURL: cli)
     #expect(DatabricksCLI.find(in: [bin.path, prefix.path])?.path == other.path)
+}
+
+@Test(arguments: ["bin", "opt/databricks/bin"])
+func standaloneBrewSymlinkReusesRelocatedCLI(_ location: String) async throws {
+    let files = FileManager.default
+    let root = files.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? files.removeItem(at: root) }
+    let shim = root.appending(path: "shims")
+    let prefix = root.appending(path: "relocated")
+    let brew = prefix.appending(path: "bin/brew")
+    let cli = prefix.appending(path: location).appending(path: "databricks")
+    for directory in [shim, brew.deletingLastPathComponent(), cli.deletingLastPathComponent()] {
+        try files.createDirectory(at: directory, withIntermediateDirectories: true)
+    }
+    try """
+    #!/bin/sh
+    echo install >> "$0.calls"
+    /bin/ln -s /usr/bin/true "${0%/*}/../\(location)/databricks"
+    """.write(to: brew, atomically: true, encoding: .utf8)
+    try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: brew.path)
+    try files.createSymbolicLink(at: shim.appending(path: "brew"), withDestinationURL: brew)
+    for _ in 0..<2 {
+        try await DatabricksCLI.install(in: [shim.path]) {
+            Issue.record("移設先に CLI がある場合は ZIP をダウンロードしない")
+        }
+        #expect(DatabricksCLI.find(in: [shim.path])?.path == cli.path)
+    }
+    #expect(try String(contentsOf: brew.appendingPathExtension("calls"), encoding: .utf8) == "install\n")
+
+    // A bin/brew link can have a prefix distinct from its repository, as on Intel.
+    let bin = root.appending(path: "bin")
+    try files.createDirectory(at: bin, withIntermediateDirectories: true)
+    try files.createSymbolicLink(at: bin.appending(path: "brew"), withDestinationURL: brew)
+    #expect(DatabricksCLI.find(in: [bin.path])?.path == cli.path)
+    let local = root.appending(path: "opt/databricks/bin/databricks")
+    try files.createDirectory(at: local.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try files.createSymbolicLink(at: local, withDestinationURL: cli)
+    #expect(DatabricksCLI.find(in: [bin.path])?.path == local.path)
 }
 
 @Test(arguments: ["", "#!/bin/sh\nexit 1", "#!/bin/sh\nexit 0", "#!/nonexistent/brew"])

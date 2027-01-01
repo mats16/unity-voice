@@ -24,19 +24,35 @@ public enum DatabricksCLI {
 
     static func find(in directories: [String]) -> URL? {
         if let cli = find("databricks", in: directories) { return cli }
-        // Homebrew keeps the opt link when a formula is unlinked from bin.
         for directory in directories {
             guard let brew = find("brew", in: [directory]) else { continue }
-            let bin = brew.deletingLastPathComponent()
-            guard bin.lastPathComponent == "bin" else { continue }
-            let opt = bin.deletingLastPathComponent().appending(path: "opt/databricks/bin")
-            if let cli = find("databricks", in: [opt.path]),
-               let architectures = CFBundleCopyExecutableArchitecturesForURL(cli as CFURL) as? [Int],
-               architectures.contains(cpuType) {
-                return cli
+            for bin in homebrewBins(brew) {
+                // Homebrew keeps the opt link even if linking into bin failed.
+                let opt = bin.deletingLastPathComponent().appending(path: "opt/databricks/bin")
+                if let cli = nativeCLI(in: bin) ?? nativeCLI(in: opt) { return cli }
             }
         }
         return nil
+    }
+
+    private static func nativeCLI(in directory: URL) -> URL? {
+        guard let cli = find("databricks", in: [directory.path]),
+              let architectures = CFBundleCopyExecutableArchitecturesForURL(cli as CFURL) as? [Int],
+              architectures.contains(cpuType) else { return nil }
+        return cli
+    }
+
+    private static func homebrewBins(_ brew: URL) -> [URL] {
+        // Homebrew derives its prefix from the physical directory of the invoked command.
+        // Keep a separate bin/brew link (e.g. Intel Homebrew) ahead of its repository.
+        let directory = brew.deletingLastPathComponent().resolvingSymlinksInPath()
+        let target = brew.resolvingSymlinksInPath()
+        var bins = directory.lastPathComponent == "bin" ? [directory] : []
+        let bin = target.deletingLastPathComponent()
+        if target.lastPathComponent == "brew", bin.lastPathComponent == "bin", bin != directory {
+            bins.append(bin)
+        }
+        return bins
     }
 
     private static func find(_ name: String, in directories: [String]) -> URL? {
@@ -92,7 +108,7 @@ public enum DatabricksCLI {
 
     private static func installWithHomebrew(_ brew: URL) async {
         let process = Process()
-        process.executableURL = brew
+        process.executableURL = homebrewBins(brew).first?.appending(path: "brew") ?? brew
         process.arguments = ["install", "databricks/tap/databricks"]
         process.environment = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("DATABRICKS_") }
         process.environment?["GIT_TERMINAL_PROMPT"] = "0"
