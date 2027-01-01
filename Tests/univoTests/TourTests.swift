@@ -10,7 +10,7 @@ import Testing
     app.message = "インストール中"
     for mode in Mode.allCases {
         app.hotKeyPressed(mode)
-        app.toggle(mode)
+        app.toggleRecording(mode)
         #expect(app.cliState == .installing)
         #expect(app.message == "インストール中")
         #expect(!app.busy)
@@ -27,20 +27,20 @@ import Testing
     app.tour = .translation
     app.provider = .databricks
     app.chatGPT = try sampleSession()
-    app.selected = workspace
+    app.selectedWorkspace = workspace
     app.profiles = [workspace]
-    #expect(!app.configured && app.makeRun(.translate) == nil)
+    #expect(!app.configured && app.makeRecordingRun(.translate) == nil)
     app.cliState = .ready
     app.addingWorkspace = true
-    #expect(!app.configured && app.makeRun(.translate) == nil)
+    #expect(!app.configured && app.makeRecordingRun(.translate) == nil)
     app.addingWorkspace = false
-    #expect(app.configured && app.makeRun(.translate)?.gateway.expectedHost == workspace.host)
+    #expect(app.configured && app.makeRecordingRun(.translate)?.gateway.expectedHost == workspace.host)
     for profiles in [[changed], [workspace, changed], [workspace, workspace], []] {
         app.profiles = profiles
-        #expect(!app.configured && app.makeRun(.translate) == nil)
+        #expect(!app.configured && app.makeRecordingRun(.translate) == nil)
     }
     app.provider = .chatGPT
-    #expect(app.configured && app.makeRun(.translate) != nil)
+    #expect(app.configured && app.makeRecordingRun(.translate) != nil)
 }
 
 @MainActor @Test func practiceIsIsolated() throws {
@@ -52,17 +52,17 @@ import Testing
     app.raw = "元の発話"
     app.tour = .keys
     app.hotKeyPressed(.translate)
-    #expect(!app.checked)
+    #expect(!app.shortcutVerified)
     app.hotKeyPressed(.dictate)
-    #expect(app.checked)
+    #expect(app.shortcutVerified)
     #expect(!app.busy)
     app.tour = .translation
-    app.toggle(.dictate)
+    app.toggleRecording(.dictate)
     #expect(!app.busy && app.tour == .translation)
     app.cliState = .ready
     app.profiles = [workspace]
-    app.selected = workspace
-    let practice = try #require(app.makeRun(.translate))
+    app.selectedWorkspace = workspace
+    let practice = try #require(app.makeRecordingRun(.translate))
     guard case .practice = practice.delivery else {
         Issue.record("ツアー中に外部入力が有効になっています")
         return
@@ -77,20 +77,20 @@ import Testing
     #expect(app.practiceText.isEmpty)
     #expect(app.raw == "元の発話" && app.latest == "直前の翻訳")
     app.tour = nil
-    let normal = try #require(app.makeRun(.dictate))
+    let normal = try #require(app.makeRecordingRun(.dictate))
     #expect(normal.gateway.expectedHost == workspace.host)
     #expect(normal.gateway.target == nil)
     if case .practice = normal.delivery { Issue.record("通常の入力が練習扱いになっています") }
     app.provider = .chatGPT
-    #expect(!app.configured && app.makeRun(.dictate) == nil)
+    #expect(!app.configured && app.makeRecordingRun(.dictate) == nil)
     app.chatGPT = try sampleSession()
     app.cliState = .missing
     app.addingWorkspace = true
-    let chat = try #require(app.makeRun(.translate))
+    let chat = try #require(app.makeRecordingRun(.translate))
     #expect(chat.gateway.target?.identifier == app.targetLanguage)
     #expect(chat.gateway.expectedHost == nil)
     app.chatGPT = nil
-    #expect(!app.configured && app.makeRun(.dictate) == nil)
+    #expect(!app.configured && app.makeRecordingRun(.dictate) == nil)
     #expect(normal.gateway.expectedHost == workspace.host)
 }
 
@@ -110,14 +110,14 @@ import Testing
     app.provider = .databricks
     app.cliState = .ready
     app.profiles = [try Workspace.newProfile(url: "https://example.cloud.databricks.com")]
-    app.selected = app.profiles[0]
+    app.selectedWorkspace = app.profiles[0]
     app.tour = .translation
     let warning = ChatGPTSession.SignedOut(errorDescription: ChatGPTSession.localLogoutMessage)
     for failure in [CancellationError(), ChatGPTError.permission, warning] as [any Error] {
         let (attempts, signal) = AsyncStream.makeStream(of: Bool.self)
         app.selectProvider(.chatGPT) { signal.yield(true); throw failure }
         for await _ in attempts { break }
-        #expect(app.makeRun(.translate)?.gateway.expectedHost == app.profiles[0].host)
+        #expect(app.makeRecordingRun(.translate)?.gateway.expectedHost == app.profiles[0].host)
         #expect(univo.App().provider == .databricks)
         #expect(app.chatGPTNeedsLogout == !(failure is ChatGPTSession.SignedOut))
     }
@@ -145,7 +145,7 @@ func renderScreens() async throws {
     app.provider = .databricks
     app.cliState = .ready
     app.profiles = [try Workspace.newProfile(url: "https://example-workspace.cloud.databricks.com")]
-    app.selected = app.profiles[0]
+    app.selectedWorkspace = app.profiles[0]
     app.microphone = true
     app.trusted = true
     app.languages = ["ja_JP", "en_US"]
@@ -203,7 +203,7 @@ func renderScreens() async throws {
     app.modifierState = .needsPermission
     try await snapshot("settings-pending")
     app.tour = .keys
-    app.checked = false
+    app.shortcutVerified = false
     try await snapshot("accessibility")
     app.trusted = true
     app.modifierState = .ready

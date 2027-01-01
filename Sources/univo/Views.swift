@@ -254,7 +254,7 @@ struct ShortcutPicker: View {
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach(ShortcutStyle.allCases, id: \.self) { style in
                         Button {
-                            app.setStyle(style)
+                            app.setShortcutStyle(style)
                             choosing.wrappedValue = false
                         } label: {
                             HStack {
@@ -415,7 +415,7 @@ struct LoginView: View {
             Text("Databricks を使うには CLI が必要です。")
             HStack {
                 Button("インストール…") { app.confirmInstallation() }.buttonStyle(.borderedProminent)
-                Button("CLI を再確認") { Task { await app.refresh() } }
+                Button("CLI を再確認") { Task { await app.refreshWorkspaces() } }
             }
         case .installing:
             HStack {
@@ -434,25 +434,25 @@ struct LoginView: View {
                 .textFieldStyle(.roundedBorder).controlSize(.large)
                 .autocorrectionDisabled()
             Text("ブラウザで認証し、新しいプロファイルを保存します。").font(.caption).foregroundStyle(.secondary)
-            Button { Task { await app.login() } } label: {
+            Button { Task { await app.logInToDatabricks() } } label: {
                 Text(app.loginBusy ? "認証中…" : "Databricks にログイン").frame(maxWidth: .infinity)
             }
             .buttonStyle(ContinueButton())
             .disabled(app.workspaceURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         } else {
             HStack {
-                Picker("プロファイル", selection: $app.selected) {
+                Picker("プロファイル", selection: $app.selectedWorkspace) {
                     Text(app.profiles.isEmpty ? "プロファイルがありません" : "プロファイルを選択").tag(nil as Workspace?)
                     ForEach(app.profiles, id: \.name) { profile in
                         Text(profile.name).tag(Optional(profile))
                     }
                 }.labelsHidden().lineLimit(1).truncationMode(.middle).frame(maxWidth: .infinity)
-                Button { Task { await app.refresh() } } label: { Image(systemName: "arrow.clockwise") }
+                Button { Task { await app.refreshWorkspaces() } } label: { Image(systemName: "arrow.clockwise") }
                     .buttonStyle(.borderless).help("プロファイルを再読み込み")
-                Button(app.loginBusy ? "認証中…" : "再ログイン") { Task { await app.login() } }
-                    .disabled(app.selected == nil)
+                Button(app.loginBusy ? "認証中…" : "再ログイン") { Task { await app.logInToDatabricks() } }
+                    .disabled(app.selectedWorkspace == nil)
             }
-            if let selected = app.selected {
+            if let selected = app.selectedWorkspace {
                 Text(selected.host).font(.caption).foregroundStyle(.secondary).textSelection(.enabled).lineLimit(2)
             }
         }
@@ -482,7 +482,7 @@ struct RecordingView: View {
                     }.accessibilityHidden(true)
                     Text(String(format: "%d:%02d", seconds / 60, seconds % 60)).monospacedDigit()
                 }
-                Button { app.stop() } label: {
+                Button { app.stopRecording() } label: {
                     Image(systemName: "stop.circle.fill").font(.title).foregroundStyle(.red)
                 }.accessibilityLabel("録音を停止")
             } else {

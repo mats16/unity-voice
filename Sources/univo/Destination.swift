@@ -59,9 +59,3 @@ struct Destination {
         return .inserted
     }
 }
-
-enum Mode: CaseIterable {
-    case dictate, translate
-
-    var title: String { self == .dictate ? "音声入力" : "翻訳" }
-}

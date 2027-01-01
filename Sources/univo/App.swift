@@ -4,6 +4,12 @@ import AVFoundation
 import Speech
 import VoiceCore
 
+enum Mode: CaseIterable {
+    case dictate, translate
+
+    var title: String { self == .dictate ? "音声入力" : "翻訳" }
+}
+
 @main @MainActor @Observable
 final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     static func main() {
@@ -61,7 +67,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         didSet { message = ""; practiceText = ""; updateMenu() }
     }
     var practiceText = ""
-    var checked = false
+    var shortcutVerified = false
     var targetLanguage = UserDefaults.standard.string(forKey: "targetLanguage") ?? "en_US" {
         didSet { UserDefaults.standard.set(targetLanguage, forKey: "targetLanguage") }
     }
@@ -70,19 +76,19 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var shortcutStyle = ShortcutStyle.initial(saved: UserDefaults.standard.string(forKey: "shortcutStyle"))
 
 
-    func setStyle(_ style: ShortcutStyle) {
+    func setShortcutStyle(_ style: ShortcutStyle) {
         guard !busy else { return }
         shortcutStyle = style
         UserDefaults.standard.set(style.rawValue, forKey: "shortcutStyle")
         message = ""
-        checked = false
+        shortcutVerified = false
         configureShortcuts()
     }
 
     func configureShortcuts() {
         trusted = AXIsProcessTrusted()
         let state = modifierKeys.configure(trusted: trusted)
-        if state != modifierState { checked = false }
+        if state != modifierState { shortcutVerified = false }
         modifierState = state
         updateMenu()
     }
@@ -101,7 +107,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var waitingForBrowser: Bool { signInTask != nil }
     var configured: Bool {
         switch provider {
-        case .databricks: cliState == .ready && !addingWorkspace && selected != nil
+        case .databricks: cliState == .ready && !addingWorkspace && selectedWorkspace != nil
         case .chatGPT: chatGPT != nil
         }
     }
@@ -123,7 +129,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var confirmed = UserDefaults.standard.data(forKey: "workspace").flatMap {
         try? JSONDecoder().decode(Workspace.self, from: $0)
     }
-    var selected: Workspace? {
+    var selectedWorkspace: Workspace? {
         get { confirmed.flatMap { $0.matches(profiles) ? $0 : nil } }
         set {
             Workspace.clearTokens()
@@ -208,7 +214,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         Task {
             let firstLaunch = !UserDefaults.standard.bool(forKey: "tourCompleted")
             if firstLaunch { tour = .welcome }
-            if provider == .databricks { await refresh() }
+            if provider == .databricks { await refreshWorkspaces() }
             else { await restoreChatGPT() }
             if firstLaunch || confirmPlan { showSettings() }
             else if !configured || !microphone || modifierState != .ready {
@@ -239,7 +245,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         message = ""
         if choice == .databricks {
             activate(.databricks)
-            Task { await refresh() }
+            Task { await refreshWorkspaces() }
         } else if let chatGPT {
             connect(chatGPT)
         } else {
@@ -338,7 +344,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
-    func refresh() async {
+    func refreshWorkspaces() async {
         guard provider == .databricks, !loginBusy, !busy else { return }
         Workspace.clearTokens()
         loginBusy = true
@@ -353,7 +359,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         do {
             profiles = try await Workspace.profiles()
             addingWorkspace = profiles.isEmpty
-            if selected == nil { selected = nil }
+            if selectedWorkspace == nil { selectedWorkspace = nil }
             message = ""
         } catch { message = error.localizedDescription }
     }
@@ -378,7 +384,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
             Task {
                 do {
                     try await DatabricksCLI.install()
-                    await self.refresh()
+                    await self.refreshWorkspaces()
                 } catch {
                     self.cliState = .missing
                     self.message = "インストールできませんでした。\n" + error.localizedDescription
@@ -387,20 +393,20 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
-    func login() async {
+    func logInToDatabricks() async {
         guard provider == .databricks, !loginBusy, !busy else { return }
         loginBusy = true
         message = ""
         defer { loginBusy = false }
         do {
-            let workspace = try addingWorkspace ? Workspace.newProfile(url: workspaceURL) : selected
+            let workspace = try addingWorkspace ? Workspace.newProfile(url: workspaceURL) : selectedWorkspace
             guard let workspace else { return }
             try await workspace.login()
             profiles = try await Workspace.profiles()
             guard let resolved = workspace.resolvedAfterLogin(in: profiles) else {
                 throw VoiceError("保存したプロファイルを確認できません。再読み込みしてください。")
             }
-            selected = resolved
+            selectedWorkspace = resolved
             addingWorkspace = false
             workspaceURL = ""
             if tour == .welcome { tour = .access }
@@ -464,7 +470,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     @objc func startTour() {
         guard !busy, !loginBusy else { return }
-        checked = false
+        shortcutVerified = false
         tour = .welcome
         showSettings()
     }
@@ -505,28 +511,28 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         message = "キャンセルしました。"
     }
 
-    @objc func dictate() { toggle(.dictate) }
-    @objc func translate() { toggle(.translate) }
+    @objc func dictate() { toggleRecording(.dictate) }
+    @objc func translate() { toggleRecording(.translate) }
 
     func hotKeyPressed(_ mode: Mode) {
         if tour?.mode != nil && !busy && !settings.isKeyWindow { return }
         if tour == .keys {
-            if mode == .dictate { checked = true; message = "" }
+            if mode == .dictate { shortcutVerified = true; message = "" }
             else { message = "翻訳用のキーです。音声入力のキーを押してください。" }
             return
         }
-        toggle(mode)
+        toggleRecording(mode)
     }
 
-    func makeRun(_ mode: Mode) -> Run? {
+    func makeRecordingRun(_ mode: Mode) -> Run? {
         guard configured else { return nil }
         let locale = Locale(identifier: language)
         let target = mode == .translate ? Locale(identifier: targetLanguage) : nil
         let gateway: Gateway
         switch provider {
         case .databricks:
-            guard let selected else { return nil }
-            gateway = Gateway(profile: selected.name, expectedHost: selected.host, model: model.trimmingCharacters(in: .whitespacesAndNewlines),
+            guard let selectedWorkspace else { return nil }
+            gateway = Gateway(profile: selectedWorkspace.name, expectedHost: selectedWorkspace.host, model: model.trimmingCharacters(in: .whitespacesAndNewlines),
                               effort: effort, locale: locale, target: target)
         case .chatGPT:
             guard let chatGPT else { return nil }
@@ -535,12 +541,12 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return Run(gateway: gateway, delivery: tour == nil ? .external(Destination.capture()) : .practice)
     }
 
-    func toggle(_ mode: Mode) {
-        if recording { stop(); return }
+    func toggleRecording(_ mode: Mode) {
+        if recording { stopRecording(); return }
         guard !busy, !loginBusy, !confirmPlan, cliState != .installing else { return }
         if let tour, tour.mode != mode { return }
         if provider == .databricks && DatabricksCLI.executable == nil { cliState = .missing }
-        guard let run = makeRun(mode) else {
+        guard let run = makeRecordingRun(mode) else {
             if tour != nil { tour = .welcome } else { pane = .account }
             message = provider == .chatGPT ? "ChatGPT にログインしてください。" : "Databricks の接続先を選択してください。"
             showSettings()
@@ -562,12 +568,12 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 guard allowed else { throw VoiceError("システム設定でマイクを許可してください。") }
                 phase = .recording(run, try Clip(), Date())
                 try await Task.sleep(for: .seconds(180))
-                stop()
+                stopRecording()
             } catch { if !Task.isCancelled { fail(error) } }
         }
     }
 
-    func stop() {
+    func stopRecording() {
         guard case let .recording(run, clip, _) = phase else { return }
         work?.cancel()
         phase = .recognizing(run, clip)

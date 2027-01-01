@@ -191,7 +191,7 @@ struct TourView: View {
                     Button("アクセシビリティを許可") { app.allowAccessibility() }
                 } else if app.modifierState == .unavailable {
                     Text("キーを検出できません。univo を開き直してください。").foregroundStyle(.orange)
-                } else if app.checked {
+                } else if app.shortcutVerified {
                     Label("キーを確認できました", systemImage: "checkmark.circle.fill").foregroundStyle(.blue)
                 } else if app.shortcutStyle == .capsLock {
                     Text("Caps Lock はランプが切り替わるまで押してください。").foregroundStyle(.secondary)
@@ -221,12 +221,12 @@ struct TourView: View {
             Spacer(minLength: 0)
             HStack {
                 if let mode = step.mode {
-                    Button { app.toggle(mode) } label: {
+                    Button { app.toggleRecording(mode) } label: {
                         Label(app.recording ? "録音を停止" : "録音して試す", systemImage: app.recording ? "stop.fill" : "mic")
                     }.controlSize(.large).disabled(app.busy && !app.recording)
                 }
                 Spacer()
-                Button((step == .keys && !app.checked) || (step.mode != nil && app.practiceText.isEmpty)
+                Button((step == .keys && !app.shortcutVerified) || (step.mode != nil && app.practiceText.isEmpty)
                        ? "スキップ" : "続ける") {
                     app.tour = TourStep(rawValue: step.rawValue + 1)
                 }.buttonStyle(ContinueButton()).disabled(app.busy)
@@ -251,7 +251,7 @@ struct TourView: View {
                         }
                     }
                 }
-                HStack(spacing: 6) { Keycaps(keys: app.shortcutStyle.keys(for: .dictate), active: app.checked) }
+                HStack(spacing: 6) { Keycaps(keys: app.shortcutStyle.keys(for: .dictate), active: app.shortcutVerified) }
                     .scaleEffect(1.24).padding(.vertical, 8)
             }.padding(18).frame(width: 362)
             .background(.white, in: RoundedRectangle(cornerRadius: 20))
