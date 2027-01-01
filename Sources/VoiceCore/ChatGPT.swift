@@ -334,7 +334,7 @@ public actor ChatGPTSession {
         return credentials.grant
     }
 
-    func respond(_ body: Data) async throws -> Gateway.Result {
+    func respond(_ body: Data) async throws -> FormattingResult {
         let grant = try await currentGrant(using: Self.send)
         var request = Self.request("responses", grant: grant)
         request.httpMethod = "POST"
@@ -347,7 +347,7 @@ public actor ChatGPTSession {
         return try await Self.parseStream(bytes.lines)
     }
 
-    static func parseStream(_ lines: some AsyncSequence<String, any Error>) async throws -> Gateway.Result {
+    static func parseStream(_ lines: some AsyncSequence<String, any Error>) async throws -> FormattingResult {
         for try await line in lines where line.hasPrefix("data:") {
             try Task.checkCancellation()
             let payload = Data(line.dropFirst(5).utf8)
@@ -357,7 +357,7 @@ public actor ChatGPTSession {
             switch type {
             case "response.completed":
                 guard let response else { throw ChatGPTError.interrupted }
-                return try Gateway.parse(JSONSerialization.data(withJSONObject: response))
+                return try FormattingResult(responsesData: JSONSerialization.data(withJSONObject: response))
             case "response.failed", "error", "response.incomplete":
                 let error = response?["error"] as? [String: Any] ?? event
                 switch error["code"] as? String {

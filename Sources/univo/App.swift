@@ -4,12 +4,6 @@ import AVFoundation
 import Speech
 import VoiceCore
 
-enum Mode: CaseIterable {
-    case dictate, translate
-
-    var title: String { self == .dictate ? "音声入力" : "翻訳" }
-}
-
 @main @MainActor @Observable
 final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     static func main() {
@@ -20,36 +14,11 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         withExtendedLifetime(delegate) { app.run() }
     }
 
-    enum Delivery { case practice, external(Destination?) }
-    struct Run {
-        let gateway: Gateway
-        let delivery: Delivery
-        var mode: Mode { gateway.target == nil ? .dictate : .translate }
-    }
-    enum Phase {
-        case idle, preparing(Run), recording(Run, Clip, Date), recognizing(Run, Clip), formatting(Run)
-
-        var run: Run? {
-            switch self {
-            case .idle: nil
-            case let .preparing(run), let .recording(run, _, _), let .recognizing(run, _), let .formatting(run): run
-            }
-        }
-    }
-    private(set) var phase = Phase.idle {
+    private(set) var phase = RecordingPhase.idle {
         didSet { updateMenu() }
     }
-    var busy: Bool { phase.run != nil }
-    var recording: Bool { if case .recording = phase { return true }; return false }
-    var status: String {
-        switch phase {
-        case .idle: "待機中"
-        case .preparing: "マイクを準備中"
-        case .recording: "録音中"
-        case .recognizing: "文字起こし中"
-        case .formatting(let run): run.mode == .translate ? "翻訳中" : "整文中"
-        }
-    }
+    var busy: Bool { if case .idle = phase { false } else { true } }
+    var recording: Bool { if case .recording = phase { true } else { false } }
 
     enum Pane: String, CaseIterable {
         case general = "設定", account = "アカウント", result = "直前の結果", advanced = "詳細設定"
@@ -75,7 +44,6 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var modifierState = ModifierKeys.State.needsPermission
     var shortcutStyle = ShortcutStyle.initial(saved: UserDefaults.standard.string(forKey: "shortcutStyle"))
 
-
     func setShortcutStyle(_ style: ShortcutStyle) {
         guard !busy else { return }
         shortcutStyle = style
@@ -93,7 +61,6 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         updateMenu()
     }
 
-    enum Provider: String { case databricks, chatGPT }
     var provider = Provider(rawValue: UserDefaults.standard.string(forKey: "provider") ?? "") ?? .databricks
     var chatGPT: ChatGPTSession?
     var chatGPTClients = ChatGPTSession.registeredClients()
@@ -105,15 +72,9 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var showUsage = false
     private var signInTask: Task<Void, Never>?
     var waitingForBrowser: Bool { signInTask != nil }
-    var configured: Bool {
-        switch provider {
-        case .databricks: cliState == .ready && !addingWorkspace && selectedWorkspace != nil
-        case .chatGPT: chatGPT != nil
-        }
-    }
-    var service: String { provider == .chatGPT ? "OpenAI" : "Unity Gateway" }
+    var configured: Bool { configuredProvider != nil }
     var privacyNote: String {
-        let destination = configured ? service : "選択したサービス"
+        let destination = configured ? provider.labels.service : "選択したサービス"
         return "音声はこの Mac で文字に変換します。\n文字起こしと整文・翻訳の指示だけを \(destination) に送ります。"
     }
     enum CLIState { case missing, installing, ready }
@@ -137,11 +98,11 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
             UserDefaults.standard.set(newValue.flatMap { try? JSONEncoder().encode($0) }, forKey: "workspace")
         }
     }
-    var model = UserDefaults.standard.string(forKey: "model") ?? Gateway.recommendedModel {
-        didSet { UserDefaults.standard.set(model, forKey: "model") }
+    var databricksModel = UserDefaults.standard.string(forKey: "model") ?? DatabricksProvider.recommendedModel {
+        didSet { UserDefaults.standard.set(databricksModel, forKey: "model") }
     }
-    var effort = UserDefaults.standard.string(forKey: "effort") ?? Gateway.recommendedEffort {
-        didSet { UserDefaults.standard.set(effort, forKey: "effort") }
+    var databricksEffort = UserDefaults.standard.string(forKey: "effort") ?? DatabricksProvider.recommendedEffort {
+        didSet { UserDefaults.standard.set(databricksEffort, forKey: "effort") }
     }
     var message = "" {
         didSet { if message.isEmpty { showUsage = false } }
@@ -214,8 +175,10 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         Task {
             let firstLaunch = !UserDefaults.standard.bool(forKey: "tourCompleted")
             if firstLaunch { tour = .welcome }
-            if provider == .databricks { await refreshWorkspaces() }
-            else { await restoreChatGPT() }
+            switch provider {
+            case .databricks: await refreshWorkspaces()
+            case .chatGPT: await restoreChatGPT()
+            }
             if firstLaunch || confirmPlan { showSettings() }
             else if !configured || !microphone || modifierState != .ready {
                 pane = !configured ? .account : .general
@@ -243,13 +206,13 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func selectProvider(_ choice: Provider, restore: @escaping @MainActor () async throws -> ChatGPTSession? = ChatGPTSession.restore) {
         guard !busy, !loginBusy, cliState != .installing else { return }
         message = ""
-        if choice == .databricks {
+        switch choice {
+        case .databricks:
             activate(.databricks)
             Task { await refreshWorkspaces() }
-        } else if let chatGPT {
-            connect(chatGPT)
-        } else {
-            Task { await restoreChatGPT(interactive: true, restore: restore) }
+        case .chatGPT:
+            if let chatGPT { connect(chatGPT) }
+            else { Task { await restoreChatGPT(interactive: true, restore: restore) } }
         }
     }
 
@@ -439,7 +402,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func updateMenu() {
         item.button?.image = NSImage(systemSymbolName: recording ? "record.circle.fill" : "waveform", accessibilityDescription: "univo")
         item.button?.contentTintColor = recording ? .systemRed : nil
-        start.title = recording ? "録音を停止" : busy ? status : "音声入力を開始"
+        start.title = recording ? "録音を停止" : busy ? phase.status : "音声入力を開始"
         translateItem.title = "翻訳を開始"
         translateItem.isHidden = busy
         for (mode, entry) in [(Mode.dictate, start), (.translate, translateItem)] {
@@ -502,7 +465,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func applicationWillTerminate(_ notification: Notification) { cancelSignIn(); cancel() }
     @objc func cancel() {
         switch phase {
-        case let .recording(_, clip, _), let .recognizing(_, clip): clip.discard()
+        case let .recording(_, clip, _), let .recognizing(clip): clip.discard()
         default: break
         }
         work?.cancel()
@@ -524,21 +487,12 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         toggleRecording(mode)
     }
 
-    func makeRecordingRun(_ mode: Mode) -> Run? {
-        guard configured else { return nil }
-        let locale = Locale(identifier: language)
+    func makeRecordingRun(_ mode: Mode) -> RecordingRun? {
+        guard let provider = configuredProvider else { return nil }
         let target = mode == .translate ? Locale(identifier: targetLanguage) : nil
-        let gateway: Gateway
-        switch provider {
-        case .databricks:
-            guard let selectedWorkspace else { return nil }
-            gateway = Gateway(profile: selectedWorkspace.name, expectedHost: selectedWorkspace.host, model: model.trimmingCharacters(in: .whitespacesAndNewlines),
-                              effort: effort, locale: locale, target: target)
-        case .chatGPT:
-            guard let chatGPT else { return nil }
-            gateway = Gateway(chatGPT: chatGPT, model: chatGPTModel, locale: locale, target: target)
-        }
-        return Run(gateway: gateway, delivery: tour == nil ? .external(Destination.capture()) : .practice)
+        let formatter = TranscriptFormatter(locale: Locale(identifier: language), target: target)
+        return RecordingRun(provider: provider, formatter: formatter,
+                            delivery: tour == nil ? .external(Destination.capture()) : .practice)
     }
 
     func toggleRecording(_ mode: Mode) {
@@ -548,18 +502,18 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if provider == .databricks && DatabricksCLI.executable == nil { cliState = .missing }
         guard let run = makeRecordingRun(mode) else {
             if tour != nil { tour = .welcome } else { pane = .account }
-            message = provider == .chatGPT ? "ChatGPT にログインしてください。" : "Databricks の接続先を選択してください。"
+            message = provider.labels.connectionPrompt
             showSettings()
             return
         }
-        guard !run.gateway.model.isEmpty else {
+        guard !run.provider.model.isEmpty else {
             open(.advanced)
             message = "モデル名を入力してください。"
             return
         }
         message = ""
         practiceText = ""
-        phase = .preparing(run)
+        phase = .preparing
         work = Task {
             let allowed = await AVCaptureDevice.requestAccess(for: .audio)
             guard !Task.isCancelled else { return }
@@ -576,15 +530,15 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func stopRecording() {
         guard case let .recording(run, clip, _) = phase else { return }
         work?.cancel()
-        phase = .recognizing(run, clip)
+        phase = .recognizing(clip)
         work = Task {
             do {
                 try Task.checkCancellation()
-                let words = try await recognize(clip, locale: run.gateway.locale)
+                let words = try await recognize(clip, locale: run.formatter.locale)
                 try Task.checkCancellation()
                 phase = .formatting(run)
-                let result: Gateway.Result
-                do { result = try await run.gateway.format(words) }
+                let result: FormattingResult
+                do { result = try await run.formatter.format(words, using: run.provider) }
                 catch {
                     guard !Task.isCancelled else { return }
                     deliver(run, words: words, output: nil)
@@ -597,7 +551,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
-    func deliver(_ run: Run, words: String, output: String?) {
+    func deliver(_ run: RecordingRun, words: String, output: String?) {
         switch run.delivery {
         case .practice:
             practiceText = output ?? ""

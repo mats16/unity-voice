@@ -159,7 +159,7 @@ struct TourView: View {
             if !app.message.isEmpty { notice }
             if app.configured {
                 Button { app.tour = .access } label: {
-                    Text(app.provider == .chatGPT ? "続ける" : "このプロファイルで続ける").frame(maxWidth: .infinity)
+                    Text(app.provider.labels.continueTitle).frame(maxWidth: .infinity)
                 }.buttonStyle(ContinueButton()).disabled(app.loginBusy)
             }
             Text(app.privacyNote)
@@ -212,7 +212,7 @@ struct TourView: View {
                     Text(step.sample(language: app.language)).font(.system(size: 16, weight: .medium)).lineSpacing(6)
                         .padding(18).frame(maxWidth: .infinity, alignment: .leading)
                         .background(.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 14))
-                    Text("練習でも文字起こしを \(app.service) に送り、\(app.provider == .chatGPT ? "ChatGPT の利用枠を使います" : "推論料金がかかります")。結果はこの画面だけに表示します。")
+                    Text("練習でも文字起こしを \(app.provider.labels.service) に送り、\(app.provider.labels.practiceCost)。結果はこの画面だけに表示します。")
                         .font(.callout).foregroundStyle(.secondary).lineSpacing(3)
                 }
             default: EmptyView()
@@ -237,7 +237,7 @@ struct TourView: View {
     private var notice: some View {
         ScrollView {
             Text(app.message).foregroundStyle(.secondary).textSelection(.enabled)
-            if app.showUsage { usageLink }
+            if app.showUsage { chatGPTUsageLink }
         }.frame(maxHeight: app.showUsage ? 70 : 46)
     }
 
@@ -276,7 +276,7 @@ struct TourView: View {
                 }
                 ScrollView {
                     if app.busy {
-                        Label(app.status, systemImage: "waveform").foregroundStyle(.blue)
+                        Label(app.phase.status, systemImage: "waveform").foregroundStyle(.blue)
                     } else {
                         Text(app.practiceText.isEmpty ? "ここに練習の結果が表示されます" : app.practiceText)
                             .textSelection(.enabled).lineSpacing(4).foregroundStyle(app.practiceText.isEmpty ? .secondary : .primary)

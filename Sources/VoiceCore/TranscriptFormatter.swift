@@ -1,19 +1,6 @@
 import Foundation
 
-public struct Gateway: Sendable {
-    public static let recommendedModel = "system.ai.gpt-6-luna"
-    public static let recommendedEffort = "medium"
-    enum Backend: Sendable {
-        case databricks(profile: String, host: String?)
-        case chatGPT(ChatGPTSession)
-    }
-    let backend: Backend
-    public var expectedHost: String? {
-        if case let .databricks(_, host) = backend { return host }
-        return nil
-    }
-    public let model: String
-    public let effort: String
+public struct TranscriptFormatter: Sendable {
     public let locale: Locale
     public let target: Locale?
     public let englishInstructions: Bool
@@ -31,25 +18,11 @@ public struct Gateway: Sendable {
     }
     package var markup: Markup
 
-    public init(profile: String, expectedHost: String? = nil, model: String, effort: String, locale: Locale = Locale(identifier: "ja_JP"),
-                target: Locale? = nil, englishInstructions: Bool = true) {
-        self.backend = .databricks(profile: profile, host: expectedHost)
-        self.model = model
-        self.effort = effort
+    public init(locale: Locale = Locale(identifier: "ja_JP"), target: Locale? = nil, englishInstructions: Bool = true) {
         self.locale = locale
         self.target = target
         self.englishInstructions = englishInstructions
         self.markup = englishInstructions || target != nil ? .plainFinal : .both
-    }
-
-    public init(chatGPT: ChatGPTSession, model: String, locale: Locale, target: Locale?) {
-        backend = .chatGPT(chatGPT)
-        self.model = model
-        effort = ""
-        self.locale = locale
-        self.target = target
-        englishInstructions = true
-        markup = .plainFinal
     }
 
     private var corrections: String {
@@ -131,107 +104,18 @@ public struct Gateway: Sendable {
         return text
     }
 
-    func request(_ words: String) throws -> Data {
+    func input(for words: String) throws -> FormattingInput {
         guard !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw VoiceError("文字起こしが空です。") }
         var transcript = words
         if markup.tagsTranscript {
             let escaped = words.replacing("&", with: "&amp;").replacing("<", with: "&lt;").replacing(">", with: "&gt;")
             transcript = "<transcript>\(escaped)</transcript>"
         }
-        let speech = ["role": "user", "content": transcript]
-        var json: [String: Any] = ["model": model]
-        switch backend {
-        case let .databricks(profile, _):
-            let name = model.components(separatedBy: ".")
-            guard !profile.isEmpty, name.count == 3, !name.contains("") else { throw VoiceError("プロファイルとモデル名を確認してください。") }
-            json["input"] = [["role": "system", "content": prompt], speech]
-            json["max_output_tokens"] = 4096
-            if !effort.isEmpty { json["reasoning"] = ["effort": effort] }
-        case .chatGPT(let session):
-            guard session.models.contains(where: { $0.slug == model }) else { throw VoiceError("ChatGPT のモデルを選び直してください。") }
-            json["instructions"] = prompt
-            json["input"] = [speech]
-            json["store"] = false
-            json["stream"] = true
-        }
-        return try JSONSerialization.data(withJSONObject: json)
+        return FormattingInput(instructions: prompt, transcript: transcript)
     }
 
-    public struct Result: Sendable {
-        public let text: String
-        public let tokens: Int?
-        package let inputTokens: Int?
-        package let totalTokens: Int?
-        package let reasoningTokens: Int?
-        package let cachedTokens: Int?
-        package let cacheWriteTokens: Int?
-        public let effort: String?
-        public let model: String?
-    }
-
-    static func parse(_ data: Data) throws -> Result {
-        struct Response: Decodable {
-            struct Item: Decodable {
-                struct Part: Decodable { let type: String; let text: String? }
-                let type: String
-                let content: [Part]?
-            }
-            struct Usage: Decodable {
-                struct Input: Decodable { let cached_tokens, cache_write_tokens: Int? }
-                struct Output: Decodable { let reasoning_tokens: Int? }
-                let input_tokens, output_tokens, total_tokens: Int?
-                let input_tokens_details: Input?
-                let output_tokens_details: Output?
-            }
-            struct Reasoning: Decodable { let effort: String? }
-            let status: String
-            let output: [Item]
-            let model: String?
-            let usage: Usage?
-            let reasoning: Reasoning?
-        }
-        let response = try JSONDecoder().decode(Response.self, from: data)
-        let parts = response.output.filter { $0.type == "message" }.flatMap { $0.content ?? [] }
-        let text = parts.compactMap(\.text).joined().trimmingCharacters(in: .whitespacesAndNewlines)
-        guard response.status == "completed", parts.allSatisfy({ $0.type == "output_text" && $0.text != nil }), !text.isEmpty else {
-            throw VoiceError("整文結果が空か、途中で途切れました。")
-        }
-        let usage = response.usage
-        return Result(text: text, tokens: usage?.output_tokens, inputTokens: usage?.input_tokens,
-                      totalTokens: usage?.total_tokens, reasoningTokens: usage?.output_tokens_details?.reasoning_tokens,
-                      cachedTokens: usage?.input_tokens_details?.cached_tokens,
-                      cacheWriteTokens: usage?.input_tokens_details?.cache_write_tokens,
-                      effort: response.reasoning?.effort, model: response.model)
-    }
-
-    func validateDestination(_ profiles: [Workspace]) throws {
-        guard case let .databricks(profile, expectedHost?) = backend else { return }
-        guard Workspace(name: profile, host: expectedHost).matches(profiles) else {
-            throw VoiceError("接続先が変更されました。プロファイルを再読み込みして確認してください。")
-        }
-    }
-
-    public func format(_ words: String) async throws -> Result {
+    public func format(_ words: String, using provider: any ModelProvider) async throws -> FormattingResult {
         try Task.checkCancellation()
-        switch backend {
-        case .chatGPT(let session): return try await session.respond(request(words))
-        case let .databricks(profile, _):
-            let body = try request(words)
-            let matches = try await Workspace.connections().filter { $0.workspace.name == profile }
-            try validateDestination(matches.map(\.workspace))
-            guard matches.count == 1, let (workspace, oauth) = matches.first else {
-                throw VoiceError("Databricks のプロファイルを選び直してください。")
-            }
-            let data: Data
-            if oauth {
-                data = try await DatabricksHTTP.post(workspace: workspace, body: body, token: workspace.accessToken)
-            } else {
-                data = try await DatabricksCLI.run(["api", "post", "/ai-gateway/mlflow/v1/responses",
-                                                    "--profile", profile, "--json", "@/dev/stdin"], body: body, host: workspace.host)
-            }
-            try Task.checkCancellation()
-            do { return try Self.parse(data) }
-            catch is DecodingError { throw VoiceError("Databricks の応答を読み取れませんでした。") }
-        }
+        return try await provider.complete(input(for: words))
     }
 }

@@ -95,3 +95,9 @@ swift test -c release
 キーチェーンへの保存・復元・更新・削除を試すには `VOICE_TEST_KEYCHAIN=1 swift test -c release --filter chatGPTKeychain` を実行します。テスト専用の項目を作成し、通信は模擬応答で検証します。
 
 推奨設定で合成音声の整文も試す場合は、`VOICE_TEST_PROFILE=YOUR-PROFILE ./scripts/test-speech.sh` を実行します。5回の推論料金が発生します。モデルごとの測定条件と再現手順は [実測結果](Results/README.md) にあります。
+
+## モデルプロバイダーを追加する
+
+1. `Sources/VoiceCore` に [ModelProvider](Sources/VoiceCore/ModelProvider.swift) を実装します。`model` にモデル名を持たせ、`complete(_:)` で整文・翻訳の指示と文字起こしを受け取ります。認証と通信はプロバイダー側で行い、応答が完了したら `FormattingResult` を返します。失敗時はエラーを返し、他のサービスへ転送しません。[通信を使わない実装例](Tests/VoiceCoreTests/ModelProviderTests.swift)もあります。
+2. [App.Provider](Sources/univo/Provider.swift) に選択肢と表示文言を追加し、`configuredProvider` で利用者が確認した接続先からプロバイダーを作ります。ログインと切り替えのボタンはこの一覧から生成されます。
+3. [App.swift](Sources/univo/App.swift) に接続の復元と切り替え、[LoginView.swift](Sources/univo/LoginView.swift) に認証操作、[Views.swift](Sources/univo/Views.swift) にモデル設定を追加します。録音開始時に選んだ接続先が変わった場合は、送信前に処理を中止して再選択を求めます。

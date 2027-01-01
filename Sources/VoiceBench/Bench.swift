@@ -116,30 +116,30 @@ let holdout = [
             guard (1...4).contains(parts.count), parts.count < 3 || ["en", "ja"].contains(parts[2]) else {
                 throw VoiceError("system.ai.model:effort:en:both の形式で指定してください。")
             }
-            var gateway = Gateway(profile: args[2], model: parts[0], effort: parts.count > 1 ? parts[1] : "",
-                                  englishInstructions: parts.count < 3 || parts[2] == "en")
+            let provider = DatabricksProvider(profile: args[2], model: parts[0], effort: parts.count > 1 ? parts[1] : "")
+            var formatter = TranscriptFormatter(englishInstructions: parts.count < 3 || parts[2] == "en")
             if parts.count == 4 {
-                guard let markup = Gateway.Markup(rawValue: parts[3]), parts[2] == "en" || markup == .both else {
+                guard let markup = TranscriptFormatter.Markup(rawValue: parts[3]), parts[2] == "en" || markup == .both else {
                     throw VoiceError("XML比較には英語の指示と有効な形式を指定してください。")
                 }
-                gateway.markup = markup
+                formatter.markup = markup
             }
-            return gateway
+            return (provider, formatter)
         }
         guard !candidates.isEmpty else { throw VoiceError("モデルを指定してください。") }
         for index in 0..<(rounds == 0 ? 1 : rounds * cases.count) {
             let example = cases[index % cases.count]
             for offset in candidates.indices {
-                let spec = candidates[(offset + index) % candidates.count]
-                var row: [String: Any] = ["model":spec.model, "effort":spec.effort, "trial":index,
-                                          "prompt":spec.englishInstructions ? "en" : "ja", "input":example.input,
-                                          "markup":spec.markup.rawValue]
+                let (provider, formatter) = candidates[(offset + index) % candidates.count]
+                var row: [String: Any] = ["model":provider.model, "effort":provider.effort, "trial":index,
+                                          "prompt":formatter.englishInstructions ? "en" : "ja", "input":example.input,
+                                          "markup":formatter.markup.rawValue]
                 let start = DispatchTime.now().uptimeNanoseconds
                 do {
-                    let result = try await spec.format(example.input)
+                    let result = try await formatter.format(example.input, using: provider)
                     row["ms"] = Int((DispatchTime.now().uptimeNanoseconds - start) / 1_000_000)
                     row["text"] = result.text
-                    row["tokens"] = result.tokens
+                    row["tokens"] = result.outputTokens
                     row["inputTokens"] = result.inputTokens
                     row["totalTokens"] = result.totalTokens
                     row["reasoningTokens"] = result.reasoningTokens

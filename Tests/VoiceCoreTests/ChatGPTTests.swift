@@ -50,10 +50,12 @@ private func grant(_ scope: String) throws -> ChatGPTSession.Grant {
     let session = ChatGPTSession(credentials: login, models: models)
     let locale = Locale(identifier: "ja_JP")
     let words = "これは発話です。"
-    #expect(throws: VoiceError.self) { try Gateway(chatGPT: session, model: "other", locale: locale, target: nil).request(words) }
+    let unknown = ChatGPTProvider(session: session, model: "other")
+    #expect(throws: VoiceError.self) { try unknown.requestBody(for: TranscriptFormatter().input(for: words)) }
     for target in [nil, Locale(identifier: "en_US")] {
-        let gateway = Gateway(chatGPT: session, model: "test", locale: locale, target: target)
-        let body = try #require(JSONSerialization.jsonObject(with: gateway.request(words)) as? [String: Any])
+        let input = try TranscriptFormatter(locale: locale, target: target).input(for: words)
+        let data = try ChatGPTProvider(session: session, model: "test").requestBody(for: input)
+        let body = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
         #expect(Set(body.keys) == ["model", "input", "instructions", "store", "stream"])
         #expect(body["store"] as? Bool == false && body["stream"] as? Bool == true)
         #expect(body["input"] as? [[String: String]] == [["role": "user", "content": words]])

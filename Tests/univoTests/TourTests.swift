@@ -34,7 +34,7 @@ import Testing
     app.addingWorkspace = true
     #expect(!app.configured && app.makeRecordingRun(.translate) == nil)
     app.addingWorkspace = false
-    #expect(app.configured && app.makeRecordingRun(.translate)?.gateway.expectedHost == workspace.host)
+    #expect(app.configured && (app.makeRecordingRun(.translate)?.provider as? DatabricksProvider)?.expectedHost == workspace.host)
     for profiles in [[changed], [workspace, changed], [workspace, workspace], []] {
         app.profiles = profiles
         #expect(!app.configured && app.makeRecordingRun(.translate) == nil)
@@ -67,8 +67,8 @@ import Testing
         Issue.record("ツアー中に外部入力が有効になっています")
         return
     }
-    #expect(practice.gateway.expectedHost == workspace.host)
-    #expect(practice.gateway.target?.identifier == app.targetLanguage)
+    #expect((practice.provider as? DatabricksProvider)?.expectedHost == workspace.host)
+    #expect(practice.formatter.target?.identifier == app.targetLanguage)
     app.deliver(practice, words: "こんにちは", output: "Hello")
     #expect(app.practiceText == "Hello")
     app.deliver(practice, words: "未翻訳", output: nil)
@@ -78,8 +78,8 @@ import Testing
     #expect(app.raw == "元の発話" && app.latest == "直前の翻訳")
     app.tour = nil
     let normal = try #require(app.makeRecordingRun(.dictate))
-    #expect(normal.gateway.expectedHost == workspace.host)
-    #expect(normal.gateway.target == nil)
+    #expect((normal.provider as? DatabricksProvider)?.expectedHost == workspace.host)
+    #expect(normal.formatter.target == nil)
     if case .practice = normal.delivery { Issue.record("通常の入力が練習扱いになっています") }
     app.provider = .chatGPT
     #expect(!app.configured && app.makeRecordingRun(.dictate) == nil)
@@ -87,11 +87,11 @@ import Testing
     app.cliState = .missing
     app.addingWorkspace = true
     let chat = try #require(app.makeRecordingRun(.translate))
-    #expect(chat.gateway.target?.identifier == app.targetLanguage)
-    #expect(chat.gateway.expectedHost == nil)
+    #expect(chat.formatter.target?.identifier == app.targetLanguage)
+    #expect(chat.provider is ChatGPTProvider)
     app.chatGPT = nil
     #expect(!app.configured && app.makeRecordingRun(.dictate) == nil)
-    #expect(normal.gateway.expectedHost == workspace.host)
+    #expect((normal.provider as? DatabricksProvider)?.expectedHost == workspace.host)
 }
 
 @MainActor @Test func failedChatGPTSwitchPreservesDatabricks() async throws {
@@ -117,7 +117,7 @@ import Testing
         let (attempts, signal) = AsyncStream.makeStream(of: Bool.self)
         app.selectProvider(.chatGPT) { signal.yield(true); throw failure }
         for await _ in attempts { break }
-        #expect(app.makeRecordingRun(.translate)?.gateway.expectedHost == app.profiles[0].host)
+        #expect((app.makeRecordingRun(.translate)?.provider as? DatabricksProvider)?.expectedHost == app.profiles[0].host)
         #expect(univo.App().provider == .databricks)
         #expect(app.chatGPTNeedsLogout == !(failure is ChatGPTSession.SignedOut))
     }
@@ -144,7 +144,7 @@ func renderScreens() async throws {
     let app = univo.App()
     app.provider = .databricks
     app.cliState = .ready
-    app.profiles = [try Workspace.newProfile(url: "https://example-workspace.cloud.databricks.com")]
+    app.profiles = [Workspace(name: "univo-example-workspace-00000001", host: "https://example-workspace.cloud.databricks.com")]
     app.selectedWorkspace = app.profiles[0]
     app.microphone = true
     app.trusted = true
@@ -182,6 +182,8 @@ func renderScreens() async throws {
     app.addingWorkspace = false
     app.tour = nil
     try await snapshot("settings")
+    app.pane = .advanced
+    try await snapshot("databricks-advanced")
     app.chatGPTClients = ["test-12345678"]
     app.pane = .account
     try await snapshot("databricks-saved-account")
@@ -224,6 +226,9 @@ func renderScreens() async throws {
     try await snapshot("chatgpt-dark")
     app.chatGPT = try sampleSession()
     try await snapshot("chatgpt-connected")
+    app.tour = nil
+    app.pane = .advanced
+    try await snapshot("chatgpt-advanced")
     app.tour = .translation
     try await snapshot("chatgpt-practice")
     app.tour = .done

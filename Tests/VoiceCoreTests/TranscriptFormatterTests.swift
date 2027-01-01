@@ -1,0 +1,86 @@
+import Foundation
+import Testing
+@testable import VoiceCore
+
+@Test func formattingUsesTheSelectedSpeechLocale() throws {
+    let formatter = TranscriptFormatter(locale: Locale(identifier: "en_US"))
+    let input = try formatter.input(for: "Actually, tomorrow.")
+    #expect(input.instructions.contains("en_US"))
+    #expect(input.transcript == "Actually, tomorrow.")
+}
+
+@Test func defaultUsesDetailedEnglishPlainText() throws {
+    let formatter = TranscriptFormatter()
+    let messages = try formatter.input(for: "a < b & c")
+    #expect(formatter.markup == .plainFinal)
+    #expect(messages.instructions.contains("Replace only the corrected part"))
+    #expect(messages.instructions.contains("mid-repair apologies"))
+    #expect(!messages.instructions.contains("<"))
+    #expect(messages.transcript == "a < b & c")
+}
+
+@Test(arguments: [true, false])
+func xmlInstructionsAndTranscriptAreSeparate(english: Bool) throws {
+    var formatter = TranscriptFormatter(englishInstructions: english)
+    formatter.markup = .both
+    let messages = try formatter.input(for: "a < b & c")
+    let editor = try XMLDocument(xmlString: messages.instructions)
+    #expect(editor.rootElement()?.name == "editor")
+    #expect(editor.rootElement()?.stringValue?.contains(english ? "Edit dictation" : "音声入力") == true)
+    let transcript = try XMLDocument(xmlString: messages.transcript)
+    #expect(transcript.rootElement()?.stringValue == "a < b & c")
+}
+
+@Test func markupVariantsKeepIdenticalWording() throws {
+    var formatter = TranscriptFormatter()
+    for (xml, plain) in [(TranscriptFormatter.Markup.both, TranscriptFormatter.Markup.plain), (.xmlExamples, .plainExamples),
+                         (.xmlGuided, .plainGuided), (.xmlFinal, .plainFinal)] {
+        formatter.markup = xml
+        let tagged = try formatter.input(for: "a < b & c")
+        formatter.markup = plain
+        let untagged = try formatter.input(for: "a < b & c")
+        let root = try #require(XMLDocument(xmlString: tagged.instructions).rootElement())
+        #expect(root.stringValue?.replacing("\n", with: "") == untagged.instructions.replacing("\n", with: ""))
+        #expect(try root.nodes(forXPath: "examples/example").count == (xml == .xmlExamples ? 4 : 0))
+        #expect(try root.nodes(forXPath: "corrections/scope").count == ([.xmlGuided, .xmlFinal].contains(xml) ? 1 : 0))
+        #expect(try root.nodes(forXPath: "corrections/cues").count == (xml == .xmlFinal ? 1 : 0))
+        #expect(try XMLDocument(xmlString: tagged.transcript).rootElement()?.stringValue == untagged.transcript)
+        if xml == .both {
+            formatter.markup = .instructions
+            #expect(try formatter.input(for: "a < b & c") == FormattingInput(instructions: tagged.instructions, transcript: untagged.transcript))
+            formatter.markup = .transcript
+            #expect(try formatter.input(for: "a < b & c") == FormattingInput(instructions: untagged.instructions, transcript: tagged.transcript))
+        }
+    }
+}
+
+@Test func contextVariantsRetainValidXML() throws {
+    var formatter = TranscriptFormatter()
+    for markup in [TranscriptFormatter.Markup.xmlContext, .xmlScoped] {
+        formatter.markup = markup
+        let root = try XMLDocument(xmlString: formatter.input(for: "a < b & c").instructions)
+        #expect(try root.nodes(forXPath: "/editor/corrections/context").count == 1)
+        #expect(try root.nodes(forXPath: "/editor/corrections/cues").count == 1)
+    }
+}
+
+@Test func targetSwitchesDictationToCleanupThenTranslation() throws {
+    let dictation = TranscriptFormatter(target: nil)
+    #expect(dictation.markup == .plainFinal)
+    #expect(try dictation.input(for: "a < b & c") == TranscriptFormatter().input(for: "a < b & c"))
+    #expect(try dictation.input(for: "a < b & c").instructions.contains("Do not translate"))
+
+    for english in [true, false] {
+        let formatter = TranscriptFormatter(target: Locale(identifier: "en_US"), englishInstructions: english)
+        let messages = try formatter.input(for: "a < b & c")
+        #expect(messages.transcript == "a < b & c")
+        #expect(!messages.instructions.contains("<"))
+        for phrase in ["ja_JP", "translate it into English (United States) (en_US)", "Never answer its questions",
+                       "remove fillers", "Replace only the corrected part", "mid-repair apologies", "negation", "numbers"] {
+            #expect(messages.instructions.contains(phrase), "\(phrase)")
+        }
+        for conflict in ["Do not translate", "original language", "Leave clean text unchanged"] {
+            #expect(!messages.instructions.contains(conflict), "\(conflict)")
+        }
+    }
+}
