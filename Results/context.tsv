@@ -1,0 +1,123 @@
+run	record	case	method	pass	ms	gateway_ms	input_tokens	output_tokens	output
+lastbench	RESULT	0	image	true	1925	1895	1861	88	Add tests for getAccountV3.
+lastbench	RESULT	0	terms	false	2382	2355	387	251	add tests for getAccount v three
+lastbench	RESULT	0	hybrid	false	2383	2355	387	251	add tests for getAccount v three
+lastbench	RESULT	1	terms	true	887	856	388	61	齊藤さんに確認をお願いできますか
+lastbench	RESULT	1	hybrid	true	887	856	388	61	齊藤さんに確認をお願いできますか
+lastbench	RESULT	1	image	false	1621	1595	1865	105	斎藤さんに確認をお願いできますか？
+lastbench	RESULT	2	image	true	1377	1351	1859	95	Please inspect last_login_at.
+lastbench	RESULT	2	terms	true	1303	1275	384	112	Please inspect last_login_at.
+lastbench	RESULT	2	hybrid	true	1303	1275	384	112	Please inspect last_login_at.
+lastbench	RESULT	3	terms	true	954	929	386	60	Luminaの見積もりをお願いします
+lastbench	RESULT	3	hybrid	true	954	929	386	60	Luminaの見積もりをお願いします
+lastbench	RESULT	3	image	true	1492	1460	1865	101	Luminaの見積もりをお願いします。
+lastbench	RESULT	4	image	true	1372	1344	1859	141	Could Jon take a look?
+lastbench	RESULT	4	terms	true	3082	3052	385	72	Could Jon take a look?
+lastbench	RESULT	4	hybrid	true	3082	3052	385	72	Could Jon take a look?
+lastbench	RESULT	5	terms	true	1258	1232	385	44	明日の朝に資料を共有します
+lastbench	RESULT	5	hybrid	true	1258	1232	385	44	明日の朝に資料を共有します
+lastbench	RESULT	5	image	true	1294	1265	1863	60	明日の朝に資料を共有します。
+lastbench	RESULT	6	image	true	1265	1235	1861	66	Let's build rapport with the team.
+lastbench	RESULT	6	terms	true	1768	1744	387	163	Let's build rapport with the team.
+lastbench	RESULT	6	hybrid	true	1768	1744	387	163	Let's build rapport with the team.
+lastbench	RESULT	7	terms	true	927	890	385	55	2月15日に松本様にお送りします。
+lastbench	RESULT	7	hybrid	true	928	890	385	55	2月15日に松本様にお送りします。
+lastbench	RESULT	7	image	true	1406	1378	1865	88	2月15日に松本様にお送りします。
+mixed	RESULT	0	image	true	2784	2758	1859	223	Please update removeCachedFile().
+mixed	RESULT	0	terms	false	1875	1850	358	175	Please update remove cached file.
+mixed	RESULT	0	hybrid	true	1876	1850	358	175	Please update removeCachedFile.
+mixed	RESULT	1	terms	true	1372	1346	365	124	大澤さんに議事録を共有します。
+mixed	RESULT	1	hybrid	true	1373	1346	365	124	大澤さんに議事録を共有します。
+mixed	RESULT	1	image	true	1432	1406	1865	100	大澤さんに議事録を共有します。
+mixed	RESULT	2	image	true	1659	1635	1858	156	Check parseURLQuery()
+mixed	RESULT	2	terms	true	1938	1906	361	200	Check parseURLQuery.
+mixed	RESULT	2	hybrid	true	1938	1906	361	200	Check parseURLQuery.
+mixed	RESULT	3	terms	false	1043	1017	363	50	アルカディアの件で相談です
+mixed	RESULT	3	hybrid	false	1043	1017	363	50	アルカディアの件で相談です
+mixed	RESULT	3	image	true	1683	1657	1864	140	Arcadiaの件で相談です。
+mixed	RESULT	4	image	true	2161	2075	1859	240	Log the response_time_ms.
+mixed	RESULT	4	terms	false	3586	3483	361	436	Log the response time ms.
+mixed	RESULT	4	hybrid	true	3587	3483	361	436	Log the response_time_ms.
+mixed	RESULT	5	terms	true	1949	1923	363	216	Please ask Aimee to review.
+mixed	RESULT	5	hybrid	true	1949	1923	363	216	Please ask Aimee to review.
+mixed	RESULT	5	image	true	1700	1673	1859	132	Please ask Aimee to review.
+mixed	RESULT	6	image	true	3084	3051	1860	118	Please try useQueryV2.
+mixed	RESULT	6	terms	false	2667	2642	355	220	Please try using query v two.
+mixed	RESULT	6	hybrid	false	2667	2642	355	220	Please try using query v two.
+mixed	RESULT	7	terms	true	968	936	361	52	12月5日に山本さんと話します。
+mixed	RESULT	7	hybrid	true	971	936	361	52	12月5日に山本さんと話します。
+mixed	RESULT	7	image	true	1127	1093	1865	63	12月5日に山本さんと話します。
+mixed	RESULT	8	image	true	880	839	1859	50	We should sync user preferences.
+mixed	RESULT	8	terms	true	1466	1439	361	57	We should sync user preferences.
+mixed	RESULT	8	hybrid	true	1466	1439	361	57	We should sync user preferences.
+mixed	RESULT	9	terms	true	936	908	359	39	Please postpone the launch.
+mixed	RESULT	9	hybrid	true	937	908	359	39	Please postpone the launch.
+mixed	RESULT	9	image	true	1222	1189	1858	58	Please postpone the launch.
+retry	RESULT	0	terms	true	2287	2263	381	161	Please update removeCachedFile.
+retry	RESULT	0	hybrid	true	2287	2263	381	161	Please update removeCachedFile.
+retry	RESULT	1	terms	true	1226	1202	388	60	大澤さんに議事録を共有します。
+retry	RESULT	1	hybrid	true	1229	1202	388	60	大澤さんに議事録を共有します。
+retry	RESULT	2	terms	true	1325	1301	384	116	Check parseURLQuery.
+retry	RESULT	2	hybrid	true	1326	1301	384	116	Check parseURLQuery.
+retry	RESULT	3	terms	true	1074	1049	386	57	Arcadiaの件で相談です
+retry	RESULT	3	hybrid	true	1074	1049	386	57	Arcadiaの件で相談です
+retry	RESULT	4	terms	true	1141	1117	384	78	log the response_time_ms.
+retry	RESULT	4	hybrid	true	1141	1117	384	78	log the response_time_ms.
+retry	RESULT	5	terms	true	1425	1398	386	70	Please ask Aimee to review.
+retry	RESULT	5	hybrid	true	1425	1398	386	70	Please ask Aimee to review.
+retry	RESULT	6	terms	true	1128	1105	388	87	Please try useQueryV2.
+retry	RESULT	6	hybrid	true	1129	1105	388	87	Please try useQueryV2.
+retry	RESULT	7	terms	true	1095	1071	384	66	12月5日に山本さんと話します
+retry	RESULT	7	hybrid	true	1097	1071	384	66	12月5日に山本さんと話します
+retry	RESULT	8	terms	true	1468	1443	384	112	We should sync user preferences.
+retry	RESULT	8	hybrid	true	1469	1443	384	112	We should sync user preferences.
+retry	RESULT	9	terms	true	1581	1551	382	155	Please postpone the launch.
+retry	RESULT	9	hybrid	true	1581	1551	382	155	Please postpone the launch.
+fixed	RESULT	0	base	false	2170	2147	245	124	Can you test apply user filter today?
+fixed	RESULT	0	local	true	2171	2147	245	124	Can you test applyUserFilter today?
+fixed	RESULT	0	ocr	true	2432	2403	327	259	Can you test applyUserFilter() today?
+fixed	RESULT	0	image	true	1880	1856	1861	160	Can you test applyUserFilter() today?
+fixed	RESULT	0	terms	true	2034	2009	341	202	Can you test applyUserFilter today?
+fixed	RESULT	0	hybrid	true	2034	2009	341	202	Can you test applyUserFilter today?
+fixed	RESULT	1	ocr	true	2971	2945	334	70	渡邊さんの資料を確認してください
+fixed	RESULT	1	image	true	1599	1521	1863	114	渡邊さんの資料を確認してください。
+fixed	RESULT	1	terms	false	1034	992	338	65	渡辺さんの資料を確認してください。
+fixed	RESULT	1	hybrid	true	1040	992	338	65	渡邊さんの資料を確認してください。
+fixed	RESULT	1	base	false	950	901	247	33	渡辺さんの資料を確認してください。
+fixed	RESULT	1	local	true	951	901	247	33	渡邊さんの資料を確認してください。
+fixed	RESULT	2	image	true	1731	1699	1859	191	Check the order_item_count.
+fixed	RESULT	2	terms	false	969	944	336	59	Check the order item count.
+fixed	RESULT	2	hybrid	true	969	944	336	59	Check the order_item_count.
+fixed	RESULT	2	base	false	974	946	243	67	Check the order item count.
+fixed	RESULT	2	local	true	974	946	243	67	Check the order_item_count.
+fixed	RESULT	2	ocr	false	3109	3056	322	64	Check the order item count.
+fixed	RESULT	3	terms	true	1345	1322	340	137	Linearにタスクを追加して
+fixed	RESULT	3	hybrid	true	1345	1322	340	137	Linearにタスクを追加して
+fixed	RESULT	3	base	false	1030	978	248	51	リニアにタスクを追加して。
+fixed	RESULT	3	local	false	1030	978	248	51	リニアにタスクを追加して。
+fixed	RESULT	3	ocr	true	1292	1262	324	112	Linearにタスクを追加して
+fixed	RESULT	3	image	true	1026	1001	1864	84	Linearにタスクを追加して。
+fixed	RESULT	4	base	false	1009	986	246	50	Let's ask Shivawn for a review.
+fixed	RESULT	4	local	false	1009	986	246	50	Let's ask Shivawn for a review.
+fixed	RESULT	4	ocr	true	932	908	323	57	Let's ask Siobhan for a review.
+fixed	RESULT	4	image	true	1406	1382	1862	110	Let's ask Siobhan for a review.
+fixed	RESULT	4	terms	true	951	927	340	59	Let's ask Siobhan for a review.
+fixed	RESULT	4	hybrid	true	951	927	340	59	Let's ask Siobhan for a review.
+fixed	RESULT	5	ocr	true	745	694	323	46	Please wait until Monday.
+fixed	RESULT	5	image	true	1124	1097	1858	65	Please wait until Monday.
+fixed	RESULT	5	terms	true	1099	1075	331	56	Please wait until Monday.
+fixed	RESULT	5	hybrid	true	1099	1075	331	56	Please wait until Monday.
+fixed	RESULT	5	base	true	953	925	242	47	Please wait until Monday.
+fixed	RESULT	5	local	true	953	925	242	47	Please wait until Monday.
+fixed	RESULT	6	image	true	1106	1083	1865	59	4月19日に田中さんと会います。
+fixed	RESULT	6	terms	true	846	815	335	45	4月19日に田中さんと会います。
+fixed	RESULT	6	hybrid	true	847	815	335	45	4月19日に田中さんと会います。
+fixed	RESULT	6	base	true	1020	996	249	46	4月19日に田中さんと会います。
+fixed	RESULT	6	local	true	1021	996	249	46	4月19日に田中さんと会います。
+fixed	RESULT	6	ocr	true	1035	1010	329	51	4月19日に田中さんと会います。
+fixed	RESULT	7	terms	true	1297	1272	333	50	Please get user feedback.
+fixed	RESULT	7	hybrid	true	1297	1272	333	50	Please get user feedback.
+fixed	RESULT	7	base	true	859	835	242	43	Please get user feedback.
+fixed	RESULT	7	local	true	859	835	242	43	Please get user feedback.
+fixed	RESULT	7	ocr	true	1160	1128	320	61	Please get user feedback.
+fixed	RESULT	7	image	true	1051	1014	1858	71	Please get user feedback.
