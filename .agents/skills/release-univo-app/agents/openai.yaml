@@ -1,0 +1,4 @@
+interface:
+  display_name: "univo App Release"
+  short_description: "Prepare, verify and publish univo updates on GitHub"
+  default_prompt: "Use $release-univo-app to prepare and verify the next univo release."
