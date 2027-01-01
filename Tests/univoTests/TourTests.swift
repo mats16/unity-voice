@@ -99,7 +99,7 @@ struct AppPreferenceTests {
         #expect(app.configured && app.makeRecordingRun(.translate) != nil)
     }
 
-    @Test func practiceIsIsolated() throws {
+    @Test func practiceIsIsolated() async throws {
         let workspace = try Workspace.newProfile(url: "https://demo.cloud.databricks.com")
         _ = NSApplication.shared
         let app = univo.App()
@@ -115,11 +115,25 @@ struct AppPreferenceTests {
         #expect(app.shortcutVerified)
         #expect(!app.busy)
         app.tour = .translation
+        final class PracticeWindow: NSWindow {
+            var focused = true
+            override var isKeyWindow: Bool { focused }
+        }
+        let window = PracticeWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 120),
+                                    styleMask: .titled, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let editor = NSTextView(frame: window.contentView!.bounds)
+        window.contentView = editor
+        window.makeFirstResponder(editor)
+        app.settings = window
         app.toggleRecording(.dictate)
         #expect(!app.busy && app.tour == .translation)
         app.cliState = .ready
         app.profiles = [workspace]
         app.selectedWorkspace = workspace
+        editor.insertText("前🍎後", replacementRange: editor.selectedRange())
+        editor.setSelectedRange(NSRange(location: 1, length: 2))
         let practice = try #require(app.makeRecordingRun(.translate))
         guard case .practice = practice.delivery else {
             Issue.record("ツアー中に外部入力が有効になっています")
@@ -127,10 +141,20 @@ struct AppPreferenceTests {
         }
         #expect((practice.provider as? DatabricksProvider)?.expectedHost == workspace.host)
         #expect(practice.formatter.target?.identifier == app.targetLanguage)
-        app.deliver(practice, words: "こんにちは", output: "Hello")
-        #expect(app.practiceText == "Hello")
-        app.deliver(practice, words: "未翻訳", output: nil)
-        #expect(app.practiceText.isEmpty)
+        await app.deliver(practice, words: "こんにちは", output: "Hello")
+        #expect(editor.string == "前Hello後")
+        #expect(editor.selectedRange() == NSRange(location: 6, length: 0))
+        let next = try #require(app.makeRecordingRun(.translate))
+        await app.deliver(next, words: "世界", output: " world")
+        #expect(editor.string == "前Hello world後")
+        let moved = try #require(app.makeRecordingRun(.translate))
+        editor.setSelectedRange(NSRange(location: 0, length: 0))
+        await app.deliver(moved, words: "移動", output: "Moved")
+        await app.deliver(moved, words: "未翻訳", output: nil)
+        #expect(editor.string == "前Hello world後")
+        window.focused = false
+        let external = try #require(app.makeRecordingRun(.dictate))
+        if case .practice = external.delivery { Issue.record("背面のツアーに入力しようとしています") }
         app.tour = .done
         #expect(app.practiceText.isEmpty)
         #expect(app.raw == "元の発話" && app.latest == "直前の翻訳")
@@ -147,9 +171,66 @@ struct AppPreferenceTests {
         let chat = try #require(app.makeRecordingRun(.translate))
         #expect(chat.formatter.target?.identifier == app.targetLanguage)
         #expect(chat.provider is ChatGPTProvider)
+        let model = UserDefaults.standard.string(forKey: "chatGPTModel")
+        defer { UserDefaults.standard.set(model, forKey: "chatGPTModel") }
+        app.chatGPTModel = "test"
+        app.tour = .translation
+        window.focused = true
+        app.practiceEditor = editor
+        let button = NSButton(title: "録音して試す", target: app, action: #selector(app.togglePracticeRecording))
+        editor.addSubview(button)
+        editor.setSelectedRange(NSRange(location: 1, length: 5))
+        try #require(window.makeFirstResponder(button) && window.firstResponder === button)
+        button.performClick(nil)
+        let started = app.phase.run
+        app.cancel() // Cancel before yielding to the microphone task.
+        try #require(window.firstResponder === editor)
+        let keyboardRun = try #require(started)
+        await app.deliver(keyboardRun, words: "こんにちは", output: "Hi")
+        #expect(editor.string == "前Hi world後")
         app.chatGPT = nil
         #expect(!app.configured && app.makeRecordingRun(.dictate) == nil)
         #expect((normal.provider as? DatabricksProvider)?.expectedHost == workspace.host)
+    }
+
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["VOICE_UI_DIR"] != nil))
+    func renderScreensPracticeRecovery() async throws {
+        _ = NSApplication.shared
+        let app = univo.App()
+        app.provider = .chatGPT
+        app.chatGPT = try sampleSession()
+        app.tour = .list
+        app.practiceText = "メモ"
+        let run = try #require(app.makeRecordingRun(.dictate))
+        let unavailable = RecordingRun(provider: run.provider, formatter: run.formatter, delivery: .external(nil))
+        defer { app.settings.close() }
+        for output in ["整文結果", nil] {
+            await app.deliver(unavailable, words: "原文", output: output)
+            #expect(app.tour == nil && app.pane == .result && app.latest == (output ?? "原文"))
+            app.startTour()
+            #expect(app.tour == .list && app.practiceText == "メモ")
+        }
+        app.showResult()
+        app.chatGPT = nil
+        app.toggleRecording(.dictate)
+        #expect(app.pane == .account && !app.busy)
+        app.startTour()
+        #expect(app.tour == .list && app.practiceText == "メモ")
+        app.toggleRecording(.dictate)
+        #expect(app.tour == nil && app.pane == .account)
+        app.startTour()
+        #expect(app.tour == .list && app.practiceText == "メモ")
+        let savedModel = UserDefaults.standard.string(forKey: "chatGPTModel")
+        defer { UserDefaults.standard.set(savedModel, forKey: "chatGPTModel") }
+        app.chatGPT = try sampleSession()
+        app.chatGPTModel = ""
+        app.toggleRecording(.dictate)
+        #expect(!app.busy && app.tour == nil && app.pane == .advanced)
+        app.startTour()
+        #expect(app.tour == .list && app.practiceText == "メモ")
+        app.openSettings()
+        app.settings.close()
+        #expect(app.pausedPractice == nil && app.practiceText.isEmpty)
     }
 
     @Test func workspaceChoiceIsExplicitAndBackKeepsTheSavedEndpoint() throws {
@@ -282,6 +363,13 @@ struct AppPreferenceTests {
             app.tour = step
             if step == .keys { app.hotKeyPressed(.dictate) }
             try await snapshot(String(describing: step))
+            if step.mode != nil {
+                let editor = try #require(window.firstResponder as? NSTextView)
+                #expect(app.practiceEditor === editor)
+                #expect(editor.isEditable && editor.string.isEmpty)
+                editor.insertText("明日の打ち合わせは4時からです。", replacementRange: editor.selectedRange())
+                if step == .message { try await snapshot("practice-filled") }
+            }
         }
         app.tour = .welcome
         app.databricksRoute = .newWorkspace
