@@ -33,7 +33,7 @@ extension App {
     var configuredProvider: (any ModelProvider)? {
         switch provider {
         case .databricks:
-            guard cliState == .ready, !addingWorkspace, let selectedWorkspace else { return nil }
+            guard cliState == .ready, databricksRoute != .newWorkspace, let selectedWorkspace else { return nil }
             return DatabricksProvider(workspace: selectedWorkspace,
                                       model: databricksModel.trimmingCharacters(in: .whitespacesAndNewlines),
                                       effort: databricksEffort)

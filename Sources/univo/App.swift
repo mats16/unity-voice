@@ -77,11 +77,12 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let destination = configured ? provider.labels.service : "選択したサービス"
         return "音声はこの Mac で文字に変換します。\n文字起こしと整文・翻訳の指示だけを \(destination) に送ります。"
     }
-    enum CLIState { case missing, installing, ready }
-    var cliState = CLIState.missing
+    enum CLIState { case checking, missing, installing, ready }
+    var cliState = CLIState.checking
     var profiles: [Workspace] = []
-    var showWorkspace = false
-    var addingWorkspace = false
+    enum DatabricksRoute { case providers, workspaces, newWorkspace }
+    var databricksRoute: DatabricksRoute = UserDefaults.standard.data(forKey: "workspace") == nil ? .providers : .workspaces
+    var showingDatabricks: Bool { provider == .databricks && databricksRoute != .providers && !waitingForBrowser }
     var workspaceURL = ""
     var language = UserDefaults.standard.string(forKey: "language") ?? "ja_JP" {
         didSet { UserDefaults.standard.set(language, forKey: "language") }
@@ -136,7 +137,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return window
     }()
     @ObservationIgnored private lazy var hud: NSPanel = {
-        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 340, height: 60), styleMask: [.borderless, .nonactivatingPanel],
+        let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
                             backing: .buffered, defer: false)
         panel.level = .floating
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
@@ -219,8 +220,37 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func activate(_ choice: Provider) {
         Workspace.clearTokens()
         provider = choice
-        showWorkspace = choice == .databricks
+        if choice == .databricks { databricksRoute = .workspaces }
         UserDefaults.standard.set(choice.rawValue, forKey: "provider")
+    }
+
+    func showWorkspaceURL() {
+        guard !busy, !loginBusy, cliState == .ready else { return }
+        databricksRoute = .newWorkspace
+        message = ""
+    }
+
+    func leaveDatabricksRoute() {
+        guard !busy, !loginBusy, cliState != .installing else { return }
+        if databricksRoute == .newWorkspace {
+            showSelectedWorkspaceFirst()
+            databricksRoute = .workspaces
+        } else {
+            databricksRoute = .providers
+        }
+        message = ""
+    }
+
+    func showSelectedWorkspaceFirst() {
+        guard let selectedWorkspace, let index = profiles.firstIndex(of: selectedWorkspace), index > 0 else { return }
+        profiles.move(fromOffsets: IndexSet(integer: index), toOffset: 0)
+    }
+
+    func chooseWorkspace(_ workspace: Workspace) {
+        guard showingDatabricks, databricksRoute == .workspaces, cliState == .ready, !busy, !loginBusy,
+              workspace.matches(profiles), workspace != selectedWorkspace else { return }
+        selectedWorkspace = workspace
+        message = ""
     }
 
     private func restoreChatGPT(interactive: Bool = false, restore: @MainActor () async throws -> ChatGPTSession? = ChatGPTSession.restore) async {
@@ -321,8 +351,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         cliState = .ready
         do {
             profiles = try await Workspace.profiles()
-            addingWorkspace = profiles.isEmpty
             if selectedWorkspace == nil { selectedWorkspace = nil }
+            else { showSelectedWorkspaceFirst() }
             message = ""
         } catch { message = error.localizedDescription }
     }
@@ -362,7 +392,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         message = ""
         defer { loginBusy = false }
         do {
-            let workspace = try addingWorkspace ? Workspace.newProfile(url: workspaceURL) : selectedWorkspace
+            let workspace = try databricksRoute == .newWorkspace ? Workspace.newProfile(url: workspaceURL) : selectedWorkspace
             guard let workspace else { return }
             try await workspace.login()
             profiles = try await Workspace.profiles()
@@ -370,7 +400,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 throw VoiceError("保存したプロファイルを確認できません。再読み込みしてください。")
             }
             selectedWorkspace = resolved
-            addingWorkspace = false
+            showSelectedWorkspaceFirst()
+            databricksRoute = .workspaces
             workspaceURL = ""
             if tour == .welcome { tour = .access }
             else { message = "ログインしました。" }
@@ -415,6 +446,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         discard.isHidden = !busy
         copy.isEnabled = !latest.isEmpty
         if busy {
+            hud.setContentSize(RecordingView.size(for: phase.target))
             if let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main {
                 hud.setFrameOrigin(NSPoint(x: screen.visibleFrame.midX - hud.frame.width / 2, y: screen.visibleFrame.minY + 36))
             }
@@ -465,7 +497,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func applicationWillTerminate(_ notification: Notification) { cancelSignIn(); cancel() }
     @objc func cancel() {
         switch phase {
-        case let .recording(_, clip, _), let .recognizing(clip): clip.discard()
+        case let .recording(_, clip, _), let .recognizing(_, clip): clip.discard()
         default: break
         }
         work?.cancel()
@@ -513,7 +545,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         message = ""
         practiceText = ""
-        phase = .preparing
+        phase = .preparing(run)
         work = Task {
             let allowed = await AVCaptureDevice.requestAccess(for: .audio)
             guard !Task.isCancelled else { return }
@@ -530,7 +562,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func stopRecording() {
         guard case let .recording(run, clip, _) = phase else { return }
         work?.cancel()
-        phase = .recognizing(clip)
+        phase = .recognizing(run, clip)
         work = Task {
             do {
                 try Task.checkCancellation()
