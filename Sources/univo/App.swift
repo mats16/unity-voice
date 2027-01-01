@@ -90,7 +90,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     enum Provider: String { case databricks, chatGPT }
     var provider = Provider(rawValue: UserDefaults.standard.string(forKey: "provider") ?? "") ?? .databricks
     var chatGPT: ChatGPTSession?
-    var chatGPTRestoreFailed = false
+    var chatGPTNeedsLogout = false
     var chatGPTModel = UserDefaults.standard.string(forKey: "chatGPTModel") ?? "" {
         didSet { UserDefaults.standard.set(chatGPTModel, forKey: "chatGPTModel") }
     }
@@ -256,13 +256,13 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         loginBusy = true
         do {
             let session = try await restore()
-            chatGPTRestoreFailed = false
+            chatGPTNeedsLogout = false
             loginBusy = false
             if let session { connect(session) }
             else if interactive { signIn(clientID: ChatGPTSession.currentClient) }
         } catch {
             loginBusy = false
-            chatGPTRestoreFailed = !(error is ChatGPTSession.SignedOut)
+            chatGPTNeedsLogout = !(error is ChatGPTSession.SignedOut)
             message = error.localizedDescription
         }
     }
@@ -274,18 +274,21 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         confirmPlan = !UserDefaults.standard.bool(forKey: "chatGPTPlanConfirmed")
     }
 
-    func signIn(clientID: String?) {
-        guard !busy, !loginBusy, !chatGPTRestoreFailed, chatGPT == nil else { return }
+    func signIn(clientID: String?, open: @escaping @MainActor @Sendable (URL) -> Bool = { NSWorkspace.shared.open($0) }) {
+        guard !busy, !loginBusy, !chatGPTNeedsLogout, chatGPT == nil else { return }
         loginBusy = true
         message = ""
         signInTask = Task {
             defer { loginBusy = false; signInTask = nil }
             do {
-                let session = try await ChatGPTSession.signIn(clientID: clientID) { NSWorkspace.shared.open($0) }
+                let session = try await ChatGPTSession.signIn(clientID: clientID, open: open)
                 try Task.checkCancellation()
                 connect(session)
                 if tour == .welcome { tour = .access }
                 showSettings()
+            } catch ChatGPTError.logoutRequired {
+                chatGPTNeedsLogout = true
+                message = ChatGPTError.logoutRequired.localizedDescription
             } catch {
                 if !Task.isCancelled { fail(error) }
             }
@@ -312,9 +315,9 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     if !message.isEmpty { message += "\n" }
                     message += ChatGPTSession.localLogoutMessage
                 }
-                chatGPTRestoreFailed = false
+                chatGPTNeedsLogout = false
             } catch {
-                chatGPTRestoreFailed = true
+                chatGPTNeedsLogout = true
                 if !message.isEmpty { message += "\n" }
                 message += error.localizedDescription
             }

@@ -379,13 +379,16 @@ struct LoginView: View {
             } else {
                 providerButtons.disabled(app.loginBusy)
             }
-            if !app.loginBusy && app.cliState != .installing && app.chatGPT == nil {
-                if app.chatGPTRestoreFailed {
+            if !app.loginBusy && app.cliState != .installing {
+                if app.chatGPTNeedsLogout || (app.provider == .databricks && app.chatGPT != nil) {
                     Button("ChatGPT からログアウト") { app.signOut() }.buttonStyle(.link)
-                } else if ChatGPTSession.hasRegistration {
+                } else if app.chatGPT == nil && ChatGPTSession.hasRegistration {
                     Menu("別の ChatGPT アカウントでログイン") {
                         ForEach(ChatGPTSession.registeredClients(), id: \.self) { client in
-                            Button("ChatGPT · \(client.suffix(8))") { app.signIn(clientID: client) }
+                            Button("ChatGPT · \(client.suffix(8))") {
+                                if client == ChatGPTSession.currentClient { app.selectProvider(.chatGPT) }
+                                else { app.signIn(clientID: client) }
+                            }
                         }
                         Button("新しいアカウントを追加") { app.signIn(clientID: nil) }
                     }.fixedSize()

@@ -2,11 +2,12 @@ import CryptoKit
 import Foundation
 
 public enum ChatGPTError: LocalizedError {
-    case signIn, permission, restricted, unsupported, limit, unavailable, interrupted
+    case signIn, logoutRequired, permission, restricted, unsupported, limit, unavailable, interrupted
 
     public var errorDescription: String? {
         switch self {
         case .signIn: "アカウント画面から ChatGPT にログインし直してください。"
+        case .logoutRequired: "別のアカウントを使うには、先に現在の ChatGPT アカウントからログアウトしてください。"
         case .permission: "ChatGPT プランの利用が許可されていません。アカウント画面から利用を許可してください。"
         case .restricted: "このアカウント、ワークスペースまたは地域では ChatGPT プランを利用できません。"
         case .unsupported: "ChatGPT がリクエストを受け付けませんでした。詳細設定でモデルを確認してください。"
@@ -164,7 +165,7 @@ public actor ChatGPTSession {
         let defaults = UserDefaults.standard
         try await resumeLogout()
         if let currentClient, currentClient != clientID, try ChatGPTKeychain(clientID: currentClient).read() != nil {
-            throw VoiceError("先に現在の ChatGPT アカウントからログアウトしてください。")
+            throw ChatGPTError.logoutRequired
         }
         let hostID = defaults.string(forKey: "chatGPTHost") ?? "urn:uuid:" + UUID().uuidString.lowercased()
         defaults.set(hostID, forKey: "chatGPTHost")
