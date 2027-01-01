@@ -75,7 +75,7 @@ if [[ ${1:-} == --release ]]; then
     "$sparkle/bin/generate_appcast" --account univo --embed-release-notes \
         --full-release-notes-url https://github.com/mats16/univo/releases \
         --download-url-prefix "https://github.com/mats16/univo/releases/download/v$version/" "$output"
-    "$sparkle/bin/sign_update" --account univo --verify "$output/appcast.xml"
+    test -s "$output/appcast.xml"
     echo "$commit" > "$output/commit"
     echo "$output"
     exit 0

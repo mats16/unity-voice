@@ -2,6 +2,7 @@
 import argparse
 import json
 import plistlib
+import re
 import subprocess
 import tempfile
 import xml.etree.ElementTree as ET
@@ -9,7 +10,6 @@ from pathlib import Path
 
 REPO = "mats16/univo"
 BASE = f"https://github.com/{REPO}/releases"
-SIGN = ".build/artifacts/sparkle/Sparkle/bin/sign_update"
 NS = "{http://www.andymatuschak.org/xml-namespaces/sparkle}"
 
 
@@ -25,14 +25,21 @@ def require(condition, message):
 def verify(directory, tmp, version, info):
     feed = directory / "appcast.xml"
     archive = directory / f"univo-{version}.zip"
-    output(SIGN, "--account", "univo", "--verify", feed)
-    item, = ET.parse(feed).findall("channel/item")
+    data, _, footer = feed.read_bytes().rpartition(b"<!-- sparkle-signatures:\n")
+    match = re.fullmatch(rb"edSignature: (\S+)\nlength: (\d+)\n-->\s*", footer)
+    require(match and int(match[2]) == len(data), "Missing or invalid Sparkle signature block")
+    channel = ET.fromstring(data).find("channel")
+    require(channel.findtext(NS + "bundleIdentifier") == info["CFBundleIdentifier"], "Wrong feed bundle ID")
+    item, = channel.findall("item")
     enclosure = item.find("enclosure")
     require(item.findtext(NS + "version") == info["CFBundleVersion"] and
             item.findtext(NS + "shortVersionString") == version, "Wrong feed version")
     require(enclosure.get("url") == f"{BASE}/download/v{version}/{archive.name}" and
             int(enclosure.get("length")) == archive.stat().st_size, "Wrong ZIP URL or size")
-    output(SIGN, "--account", "univo", "--verify", archive, enclosure.attrib[NS + "edSignature"])
+    signed = tmp / "signed.xml"
+    signed.write_bytes(data)
+    output("swift", Path(__file__).with_name("verify.swift"), info["SUPublicEDKey"],
+           signed, match[1].decode(), archive, enclosure.attrib[NS + "edSignature"])
     output("ditto", "-x", "-k", archive, tmp)
     app = tmp / "univo.app"
     require(plistlib.loads((app / "Contents/Info.plist").read_bytes()) == info, "Wrong app metadata")
@@ -79,7 +86,8 @@ def main():
                     require(info[key] == previous[key], f"Changed {key} since {latest}")
                 require(int(info["CFBundleVersion"]) > int(previous["CFBundleVersion"]), "Increase CFBundleVersion")
             notes = directory / f"univo-{version}.md"
-            require(notes.read_text().strip(), "Missing release notes")
+            require(notes.read_text().strip() and notes.read_text().strip() ==
+                    ET.parse(feed).findtext("channel/item/description", "").strip(), "Check release notes")
             print(output("gh", "release", "create", tag, archive, feed, "-R", REPO, "--target", head,
                          "--title", f"univo {version}", "--notes-file", notes, "--latest"))
         if args.publish or args.verify_live:
