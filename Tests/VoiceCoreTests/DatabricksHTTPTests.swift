@@ -56,11 +56,33 @@ import Testing
         """
     let selected = try #require(Workspace.connections(from: data, config: config).first?.workspace)
     #expect(selected.host == "https://demo.cloud.databricks.com?w=42")
+    let host = "https://demo.cloud.databricks.com?o=42"
+    for value in ["\"\(host)\"", "'\(host)'", "\(host) ; note", "\"\(host)\" # note", "\(host)\t# note"] {
+        let profiles = try Workspace.connections(from: data, config: config.replacing(host, with: value))
+        #expect(selected.matches(profiles.map(\.workspace)))
+    }
     let changed = try Workspace.connections(from: data, config: config.replacing("42", with: "43"))
     #expect(!selected.matches(changed.map(\.workspace)))
     let conflicting = Data(#"{"profiles":[{"name":"query","host":"https://demo.cloud.databricks.com","workspace_id":"43","auth_type":"databricks-cli"}]}"#.utf8)
     #expect(try Workspace.connections(from: conflicting, config: config).isEmpty)
     #expect(try Workspace.connections(from: data, config: config.replacing("demo.", with: "other.")).isEmpty)
+}
+
+@Test func unsupportedOAuthProfileRemainsVisibleButCannotAuthenticate() async throws {
+    let data = Data(#"{"profiles":[{"name":"custom","host":"https://custom.example.org","auth_type":"databricks-cli"}]}"#.utf8)
+    let config = "[custom]\nhost = https://custom.example.org?w=42"
+    let connection = try #require(Workspace.connections(from: data, config: config).first)
+    #expect(connection.oauth)
+    #expect(connection.workspace.host == "https://custom.example.org?w=42")
+    do {
+        _ = try await DatabricksHTTP.post(workspace: connection.workspace, body: Data(), token: { _ in
+            Issue.record("Unexpected authentication")
+            throw CancellationError()
+        })
+        Issue.record("Unexpected response")
+    } catch let error as VoiceError {
+        #expect(error.localizedDescription.contains("ドメイン"))
+    }
 }
 
 @Test func invalidDestinationStopsBeforeAuthentication() async {

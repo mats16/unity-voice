@@ -6,7 +6,7 @@ public struct Workspace: Codable, Hashable, Sendable {
 
     init(name: String, host: String) {
         self.name = name
-        if let (hostname, id) = try? Self.destination(host) {
+        if let (hostname, id) = try? Self.profileAddress(host) {
             self.host = "https://" + hostname + (id.map { "?w=" + $0 } ?? "")
         } else {
             self.host = host
@@ -58,7 +58,13 @@ public struct Workspace: Codable, Hashable, Sendable {
                 section = String(text[..<end].dropFirst())
             } else if let separator = text.firstIndex(where: { $0 == "=" || $0 == ":" }),
                       text[..<separator].trimmingCharacters(in: .whitespaces) == "host" {
-                let value = text[text.index(after: separator)...].trimmingCharacters(in: .whitespaces)
+                var value = text[text.index(after: separator)...].trimmingCharacters(in: .whitespaces)
+                if let comment = value.firstMatch(of: /\s+[;#]/) {
+                    value = String(value[..<comment.range.lowerBound])
+                }
+                if let quote = value.first, "\"'`".contains(quote), value.last == quote {
+                    value = String(value.dropFirst().dropLast())
+                }
                 hosts[section] = hosts[section] == nil ? value : ""
             }
         }
@@ -93,8 +99,8 @@ public struct Workspace: Codable, Hashable, Sendable {
             guard let host = parts.string else { return nil }
             let listed = Workspace(name: profile.name, host: host)
             guard profile.auth_type == "databricks-cli" else { return (listed, false) }
-            guard let configured = hosts[profile.name], let source = try? destination(configured),
-                  let target = try? destination(listed.host), source.host == target.host,
+            guard let configured = hosts[profile.name], let source = try? profileAddress(configured),
+                  let target = try? profileAddress(listed.host), source.host == target.host,
                   source.id == nil || target.id == nil || source.id == target.id else { return nil }
             return (source.id == nil ? listed : Workspace(name: profile.name, host: configured), true)
         }
@@ -120,18 +126,25 @@ public struct Workspace: Codable, Hashable, Sendable {
         }
     }
 
-    static func destination(_ url: String, pasted: Bool = false) throws -> (host: String, id: String?) {
-        let suffixes = [".cloud.databricks.com", ".gcp.databricks.com", ".azuredatabricks.net",
-                        ".cloud.databricks.us", ".databricks.azure.us", ".databricks.azure.cn"]
+    private static func profileAddress(_ url: String, pasted: Bool = false) throws -> (host: String, id: String?) {
         guard let parts = URLComponents(string: url.trimmingCharacters(in: .whitespacesAndNewlines)),
               parts.scheme?.lowercased() == "https", parts.user == nil, parts.password == nil,
               parts.port == nil || parts.port == 443,
               let host = parts.host?.lowercased(), !host.hasPrefix("accounts."),
-              host.wholeMatch(of: /[a-z0-9-]+(\.[a-z0-9-]+)+/) != nil,
-              suffixes.contains(where: host.hasSuffix) else {
+              host.wholeMatch(of: /[a-z0-9-]+(\.[a-z0-9-]+)+/) != nil else {
             throw VoiceError("https:// で始まる Databricks ワークスペースの URL を入力してください。")
         }
         return (host, try routingID(parts, pasted: pasted))
+    }
+
+    static func destination(_ url: String, pasted: Bool = false) throws -> (host: String, id: String?) {
+        let address = try profileAddress(url, pasted: pasted)
+        let suffixes = [".cloud.databricks.com", ".gcp.databricks.com", ".azuredatabricks.net",
+                        ".cloud.databricks.us", ".databricks.azure.us", ".databricks.azure.cn"]
+        guard suffixes.contains(where: address.host.hasSuffix) else {
+            throw VoiceError("このドメインは univo の Databricks 認証に対応していません。別のプロファイルを選択してください。")
+        }
+        return address
     }
 
     public static func newProfile(url: String) throws -> Workspace {
@@ -146,6 +159,7 @@ public struct Workspace: Codable, Hashable, Sendable {
     }
 
     public func login() async throws {
+        _ = try Self.destination(host)
         await Self.clearTokens()
         _ = try await cli(loginArguments, seconds: 185)
         await Self.clearTokens()
