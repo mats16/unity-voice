@@ -90,6 +90,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     enum Provider: String { case databricks, chatGPT }
     var provider = Provider(rawValue: UserDefaults.standard.string(forKey: "provider") ?? "") ?? .databricks
     var chatGPT: ChatGPTSession?
+    var chatGPTClients = ChatGPTSession.registeredClients()
     var chatGPTNeedsLogout = false
     var chatGPTModel = UserDefaults.standard.string(forKey: "chatGPTModel") ?? "" {
         didSet { UserDefaults.standard.set(chatGPTModel, forKey: "chatGPTModel") }
@@ -274,14 +275,24 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         confirmPlan = !UserDefaults.standard.bool(forKey: "chatGPTPlanConfirmed")
     }
 
-    func signIn(clientID: String?, open: @escaping @MainActor @Sendable (URL) -> Bool = { NSWorkspace.shared.open($0) }) {
+    func signIn(clientID: String?) {
+        signIn {
+            try await ChatGPTSession.signIn(clientID: clientID) { NSWorkspace.shared.open($0) }
+        }
+    }
+
+    func signIn(using authenticate: @escaping @MainActor () async throws -> ChatGPTSession) {
         guard !busy, !loginBusy, !chatGPTNeedsLogout, chatGPT == nil else { return }
         loginBusy = true
         message = ""
         signInTask = Task {
-            defer { loginBusy = false; signInTask = nil }
+            defer {
+                chatGPTClients = ChatGPTSession.registeredClients()
+                loginBusy = false
+                signInTask = nil
+            }
             do {
-                let session = try await ChatGPTSession.signIn(clientID: clientID, open: open)
+                let session = try await authenticate()
                 try Task.checkCancellation()
                 connect(session)
                 if tour == .welcome { tour = .access }

@@ -75,6 +75,13 @@ func chatGPTKeychainRestoresRotatesAndSignsOut() async throws {
     #expect(try keychain.read() == nil)
     try keychain.save(expired, initial: true)
     defer { try? keychain.remove() }
+    try ChatGPTSession.checkAccountSwitch(to: client, defaults: defaults)
+    for choice in ["other", nil] {
+        #expect(throws: ChatGPTError.logoutRequired) {
+            try ChatGPTSession.checkAccountSwitch(to: choice, defaults: defaults)
+        }
+        #expect(try keychain.read() != nil)
+    }
     await #expect(throws: ChatGPTError.signIn) {
         try await ChatGPTSession.restore(client: client, subject: "other") { _ in throw ChatGPTError.unavailable }
     }
@@ -110,6 +117,8 @@ func chatGPTKeychainRestoresRotatesAndSignsOut() async throws {
     }
     #expect(revoked)
     #expect(try keychain.read() == nil)
+    try ChatGPTSession.checkAccountSwitch(to: "other", defaults: defaults)
+    try ChatGPTSession.checkAccountSwitch(to: nil, defaults: defaults)
     #expect(throws: VoiceError.self) { try keychain.save(expired, initial: false) }
     try keychain.save(expired, initial: true)
     await #expect(throws: ChatGPTError.unavailable) {

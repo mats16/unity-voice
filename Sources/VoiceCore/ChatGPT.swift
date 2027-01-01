@@ -138,7 +138,6 @@ public actor ChatGPTSession {
     private static var registration: [String: String]? {
         UserDefaults.standard.dictionary(forKey: "chatGPTRegistration") as? [String: String]
     }
-    public static var hasRegistration: Bool { registration != nil }
     public static var currentClient: String? { registration?["client"] }
     public static var needsConsent: Bool { registration?["consent"] == "required" }
 
@@ -161,12 +160,17 @@ public actor ChatGPTSession {
         defaults.set(entry, forKey: "chatGPTRegistration")
     }
 
-    @MainActor public static func signIn(clientID: String?, open: @escaping @MainActor @Sendable (URL) -> Bool) async throws -> ChatGPTSession {
-        let defaults = UserDefaults.standard
-        try await resumeLogout()
+    static func checkAccountSwitch(to clientID: String?, defaults: UserDefaults) throws {
+        let currentClient = defaults.dictionary(forKey: "chatGPTRegistration")?["client"] as? String
         if let currentClient, currentClient != clientID, try ChatGPTKeychain(clientID: currentClient).read() != nil {
             throw ChatGPTError.logoutRequired
         }
+    }
+
+    @MainActor public static func signIn(clientID: String?, open: @escaping @MainActor @Sendable (URL) -> Bool) async throws -> ChatGPTSession {
+        let defaults = UserDefaults.standard
+        try await resumeLogout()
+        try checkAccountSwitch(to: clientID, defaults: defaults)
         let hostID = defaults.string(forKey: "chatGPTHost") ?? "urn:uuid:" + UUID().uuidString.lowercased()
         defaults.set(hostID, forKey: "chatGPTHost")
         let saved = registrations(defaults).first { $0["client"] == clientID }

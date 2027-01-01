@@ -156,10 +156,7 @@ func renderScreens() async throws {
     app.addingWorkspace = false
     app.tour = nil
     try await snapshot("settings")
-    let defaults = UserDefaults.standard
-    let priorRegistration = defaults.object(forKey: "chatGPTRegistration")
-    defer { defaults.set(priorRegistration, forKey: "chatGPTRegistration") }
-    defaults.set(["client": "test-12345678"], forKey: "chatGPTRegistration")
+    app.chatGPTClients = ["test-12345678"]
     app.pane = .account
     try await snapshot("databricks-saved-account")
     app.message = ChatGPTSession.localLogoutMessage
@@ -168,26 +165,12 @@ func renderScreens() async throws {
     app.chatGPT = try sampleSession()
     try await snapshot("databricks-loaded-chatgpt")
     app.chatGPT = nil
-    if ProcessInfo.processInfo.environment["VOICE_TEST_KEYCHAIN"] == "1" {
-        let client = "test-" + UUID().uuidString
-        let keychain = ChatGPTKeychain(clientID: client)
-        let grant = ChatGPTSession.Grant(access_token: "test", refresh_token: "test", id_token: nil,
-                                         token_type: "Bearer", scope: "chatgpt.tokens.use.direct", expires_in: 3600)
-        let login = ChatGPTSession.Credentials(clientID: client, subject: "test", email: nil, grant: grant, received: Date())
-        try keychain.save(login, initial: true)
-        defer { try? keychain.remove() }
-        defaults.set(["client": client, "subject": "test"], forKey: "chatGPTRegistration")
-        for choice in ["other", nil] {
-            app.chatGPTNeedsLogout = false
-            app.signIn(clientID: choice) { _ in Issue.record("Unexpected browser sign-in"); return false }
-            while app.loginBusy { await Task.yield() }
-            #expect(app.chatGPTNeedsLogout && app.provider == .databricks && app.configured)
-            #expect(try keychain.read() != nil)
-        }
-        try await snapshot("databricks-retained-chatgpt")
-        app.chatGPTNeedsLogout = false
-    }
-    defaults.set(priorRegistration, forKey: "chatGPTRegistration")
+    app.signIn { throw ChatGPTError.logoutRequired }
+    while app.loginBusy { await Task.yield() }
+    #expect(app.chatGPTNeedsLogout && app.provider == .databricks && app.configured)
+    try await snapshot("databricks-retained-chatgpt")
+    app.chatGPTNeedsLogout = false
+    app.chatGPTClients = []
     app.message = ""
     app.pane = .general
     app.trusted = false

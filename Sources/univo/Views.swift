@@ -382,9 +382,9 @@ struct LoginView: View {
             if !app.loginBusy && app.cliState != .installing {
                 if app.chatGPTNeedsLogout || (app.provider == .databricks && app.chatGPT != nil) {
                     Button("ChatGPT からログアウト") { app.signOut() }.buttonStyle(.link)
-                } else if app.chatGPT == nil && ChatGPTSession.hasRegistration {
+                } else if app.chatGPT == nil && !app.chatGPTClients.isEmpty {
                     Menu("別の ChatGPT アカウントでログイン") {
-                        ForEach(ChatGPTSession.registeredClients(), id: \.self) { client in
+                        ForEach(app.chatGPTClients, id: \.self) { client in
                             Button("ChatGPT · \(client.suffix(8))") {
                                 if client == ChatGPTSession.currentClient { app.selectProvider(.chatGPT) }
                                 else { app.signIn(clientID: client) }
