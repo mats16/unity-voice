@@ -703,6 +703,7 @@ struct AppPreferenceTests {
             HistoryItem(mode: .translate, raw: "来週の火曜、じゃなくて、水曜の午後は空いていますか？",
                         output: "Are you free next Wednesday afternoon?"),
             HistoryItem(mode: .dictate, raw: "あのー佐藤さんに資料を共有してください", output: "佐藤さんに資料を共有してください。"),
+            HistoryItem(mode: .dictate, raw: "打ち合わせの件です", output: "来週の打ち合わせについて、候補の日時をいくつかお送りします。ご都合のよい時間を金曜日までにお知らせください。"),
             HistoryItem(date: Date().addingTimeInterval(-86400), mode: .dictate, raw: "明日の打ち合わせは、4時からお願いします。", output: nil)
         ].reversed() { app.history.record(item, needsCopy: false) }
         try await snapshot("history")

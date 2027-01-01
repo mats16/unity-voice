@@ -160,11 +160,18 @@ struct HistoryView: View {
                     ForEach(days.keys.sorted(by: >), id: \.self) { date in
                         Text(calendar.isDateInToday(date) ? "今日" : calendar.isDateInYesterday(date) ? "昨日" :
                              date.formatted(.dateTime.year().month().day().locale(Locale(identifier: "ja_JP"))))
-                            .fontWeight(.medium).foregroundStyle(.secondary).padding(.vertical, 10)
-                        ForEach(days[date] ?? []) { item in
-                            HistoryRow(app: app, item: item)
-                            Divider()
+                            .font(.system(size: 12)).foregroundStyle(.secondary).padding(.bottom, 10)
+                        let entries = days[date] ?? []
+                        LazyVStack(spacing: 0) {
+                            ForEach(entries) { item in
+                                if item.id != entries.first?.id {
+                                    Rectangle().fill(.primary.opacity(0.065)).frame(height: 1)
+                                }
+                                HistoryRow(app: app, item: item)
+                            }
                         }
+                        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.primary.opacity(0.08)))
+                        .padding(.bottom, 16)
                     }
                 }
             }
@@ -239,16 +246,33 @@ private struct HistoryRow: View {
     let app: App
     let item: HistoryItem
     private let hovered = State(initialValue: false)
+    private let showRaw = State(initialValue: false)
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text(item.date, style: .time).monospacedDigit().foregroundStyle(.secondary)
-                Text(item.title).fontWeight(.medium)
-                Spacer()
+        HStack(alignment: .top, spacing: 12) {
+            Text(item.date, style: .time)
+                .font(.system(size: 12)).monospacedDigit().foregroundStyle(.secondary).fixedSize().frame(height: 30)
+                .help(item.title).accessibilityHint(item.title)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(item.text).font(.system(size: 14)).lineSpacing(3).textSelection(.enabled)
+                    if item.output == nil {
+                        let note = item.mode == .translate ? "翻訳に失敗したため、原文を表示しています。" : "整文に失敗したため、原文を表示しています。"
+                        Image(systemName: "info.circle").font(.system(size: 12))
+                            .foregroundStyle(.secondary).help(note).accessibilityLabel(note)
+                    }
+                }
+                if showRaw.wrappedValue {
+                    Text("原文").font(.caption).foregroundStyle(.secondary)
+                    Text(item.raw).foregroundStyle(.secondary).textSelection(.enabled)
+                }
+            }
+            .padding(.vertical, 5).frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
+            HStack(spacing: 6) {
                 CopyIcon(visible: hovered.wrappedValue || app.history.recovery != nil) { app.copyText(item.text) }
                 Menu("その他", systemImage: "ellipsis") {
                     if item.text != item.raw {
+                        Button(showRaw.wrappedValue ? "原文を隠す" : "原文を表示") { showRaw.wrappedValue.toggle() }
                         Button("原文をコピー") { app.copyText(item.raw) }
                     }
                     Button("削除", role: .destructive) {
@@ -257,12 +281,8 @@ private struct HistoryRow: View {
                     }
                 }.labelStyle(.iconOnly).menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
             }
-            Text(item.text).font(.system(size: 15)).textSelection(.enabled).lineSpacing(4)
-            if item.text != item.raw {
-                DisclosureGroup("文字起こし") {
-                    Text(item.raw).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
-                }.foregroundStyle(.secondary)
-            }
-        }.padding(.vertical, 10).contentShape(Rectangle()).onHover { hovered.wrappedValue = $0 }
+        }
+        .padding(.horizontal, 12).padding(.vertical, 9)
+        .contentShape(Rectangle()).onHover { hovered.wrappedValue = $0 }
     }
 }

@@ -75,16 +75,9 @@ struct SettingsView: View {
                 BrandMark(size: 30)
                 Text("univo").font(.system(size: 16, weight: .semibold))
             }.padding(.leading, 10).padding(.bottom, 23)
-            ForEach([App.Pane.home, .history, .dictionary, .general, .account], id: \.self) { page in
-                if page == .general {
-                    Spacer()
-                    Divider().padding(.horizontal, 8).padding(.bottom, 5)
-                }
-                let selected = app.pane == page || (page == .general && app.pane == .advanced)
-                Button {
-                    app.pane = page
-                    app.message = ""
-                } label: {
+            ForEach([App.Pane.home, .history, .dictionary], id: \.self) { page in
+                let selected = app.pane == page
+                Button { select(page) } label: {
                     Label(page.rawValue, systemImage: page.icon)
                         .font(.system(size: 14, weight: selected ? .semibold : .regular))
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -96,14 +89,48 @@ struct SettingsView: View {
                 .onHover { hoveredPane.wrappedValue = $0 ? page : nil }
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
-            Button { app.startTour() } label: {
-                Label(app.pausedPractice == nil ? "セットアップツアー" : "練習に戻る", systemImage: "play.circle")
-            }.buttonStyle(.plain).disabled(app.busy || app.loginBusy)
-                .padding(.leading, 12).frame(height: 38)
+            Spacer()
+            Divider().padding(.horizontal, 8)
+            HStack(spacing: 0) {
+                ForEach([App.Pane.account, .general], id: \.self) { page in
+                    let selected = app.pane == page || (page == .general && app.pane == .advanced)
+                    SidebarIcon(title: page.rawValue, icon: page.icon, selected: selected) { select(page) }
+                }
+                SidebarIcon(title: app.pausedPractice == nil ? "セットアップツアー" : "練習に戻る",
+                            icon: "play.circle") { app.startTour() }
+                    .disabled(app.busy || app.loginBusy)
+            }
         }
         .padding(.horizontal, 12).padding(.top, 44).padding(.bottom, 10)
         .frame(width: 188).background(.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 19))
         .padding([.leading, .vertical], 8)
+    }
+
+    private func select(_ page: App.Pane) {
+        app.pane = page
+        app.message = ""
+    }
+
+    private struct SidebarIcon: View {
+        let title: String
+        let icon: String
+        var selected = false
+        let action: () -> Void
+        private let hovered = State(initialValue: false)
+
+        var body: some View {
+            Button(action: action) {
+                Label(title, systemImage: icon).labelStyle(.iconOnly).font(.system(size: 16))
+                    .foregroundStyle(.primary.opacity(selected || hovered.wrappedValue ? 1 : 0.72))
+                    .frame(width: 34, height: 34).contentShape(Rectangle())
+                    .background(.primary.opacity(selected ? 0.085 : hovered.wrappedValue ? 0.05 : 0),
+                                in: RoundedRectangle(cornerRadius: 9))
+            }
+            .buttonStyle(.plain).help(title)
+            .onHover { hovered.wrappedValue = $0 }
+            .accessibilityAddTraits(selected ? .isSelected : [])
+            .frame(maxWidth: .infinity)
+        }
     }
 
     private func section(_ title: String, _ icon: String, @ViewBuilder content: () -> some View) -> some View {
