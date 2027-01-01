@@ -1,15 +1,15 @@
 import Foundation
 import VoiceCore
 
-enum Mode: CaseIterable {
+enum Mode: String, CaseIterable, Codable {
     case dictate, translate
 
     var title: String { self == .dictate ? "音声入力" : "翻訳" }
 }
 
-struct HistoryItem: Identifiable {
-    let id = UUID()
-    let date = Date()
+struct HistoryItem: Identifiable, Codable {
+    private(set) var id = UUID()
+    var date = Date()
     let mode: Mode
     let raw: String
     let output: String?

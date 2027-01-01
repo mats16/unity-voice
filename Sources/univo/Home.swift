@@ -2,6 +2,7 @@ import SwiftUI
 
 struct HomeView: View {
     let app: App
+    private let hovered = State(initialValue: false)
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
@@ -55,12 +56,15 @@ struct HomeView: View {
                 Button("履歴を開く") { app.showResult() }
                     .buttonStyle(.plain).foregroundStyle(.secondary)
             }
-            if let item = app.history.first {
+            if let warning = app.history.warning { Text(warning).foregroundStyle(.orange) }
+            if app.history.retention == .off {
+                Text("履歴の保存はオフです。").foregroundStyle(.secondary)
+            } else if let item = app.history.items.first {
                 HStack {
                     Text(item.text).lineLimit(2).lineSpacing(4)
                     Spacer()
-                    Button("コピー", systemImage: "doc.on.doc") { app.copyLatest() }
-                }
+                    CopyIcon(visible: hovered.wrappedValue) { app.copyText(item.text) }
+                }.contentShape(Rectangle()).onHover { hovered.wrappedValue = $0 }
             } else {
                 Text("音声入力や翻訳をすると、ここから結果をコピーできます。").foregroundStyle(.secondary)
             }
@@ -111,25 +115,80 @@ struct HistoryView: View {
     @Bindable var app: App
     private let filter = State<Mode?>(initialValue: nil)
 
+    private let pending = State<Retention?>(initialValue: nil)
+
     var body: some View {
-        SettingRow("履歴を保持", "この Mac のメモリにのみ保持し、univo の終了時に消去します。") {
-            ChoiceMenu(title: "履歴を保持", selection: $app.keepHistory,
-                       options: [(false, "直前の1件"), (true, "直近20件")], width: 152)
-        }.padding(16).background(.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 14))
-        HistoryTabs(selection: filter.projectedValue)
-            .onChange(of: app.history.first?.id) { filter.wrappedValue = nil }
-        let items = app.history.filter { filter.wrappedValue == nil || filter.wrappedValue == $0.mode }
-        if items.isEmpty {
-            ContentUnavailableView("履歴はありません", systemImage: "clock.arrow.circlepath",
-                                   description: Text("音声入力や翻訳の結果をここからコピーできます。")).frame(height: 260)
-        } else {
-            VStack(spacing: 0) {
-                ForEach(items) { item in
-                    HistoryRow(app: app, item: item)
-                    if item.id != items.last?.id { Divider() }
-                }
-            }.padding(.horizontal, 16).overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(.primary.opacity(0.1)))
+        let history = app.history
+        let policy = Binding(get: { history.retention }, set: { value in
+            if history.expired(under: value).isEmpty { history.setRetention(value) }
+            else { pending.wrappedValue = value }
+        })
+        SettingRow("履歴を保持", history.retention == .off
+                   ? "音声入力と翻訳の履歴を保存しません。"
+                   : "文字起こしと結果をこの Mac に保存します。音声は保存しません。") {
+            ChoiceMenu(title: "履歴を保持", selection: policy,
+                       options: Retention.allCases.map { ($0, $0.title) }, width: 152).disabled(app.busy)
         }
+        .padding(16).background(.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 14))
+        .alert("履歴の保持期間を変更しますか？", isPresented: Binding(
+            get: { pending.wrappedValue != nil }, set: { if !$0 { pending.wrappedValue = nil } }
+        ), presenting: pending.wrappedValue) { value in
+            Button("削除して変更", role: .destructive) { history.setRetention(value) }
+            Button("キャンセル", role: .cancel) {}
+        } message: { value in
+            Text("「\(value.title)」に変更すると、履歴が\(history.expired(under: value).count)件削除されます。この操作は取り消せません。")
+        }
+        if let warning = history.warning { Text(warning).foregroundStyle(.orange) }
+        if let recovery = history.recovery {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("この結果は保存されません。ウィンドウを閉じる前にコピーしてください。")
+                HistoryRow(app: app, item: recovery)
+            }.padding(16).background(.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 14))
+        } else if history.retention == .off {
+            ContentUnavailableView("履歴の保存はオフです", systemImage: "clock.badge.xmark")
+        } else {
+            HistoryTabs(selection: filter.projectedValue)
+                .onChange(of: history.items.first?.id) { filter.wrappedValue = nil }
+            let items = history.items.filter { filter.wrappedValue == nil || filter.wrappedValue == $0.mode }
+            if items.isEmpty {
+                ContentUnavailableView("履歴はありません", systemImage: "clock.arrow.circlepath",
+                                       description: Text("音声入力や翻訳の結果をここからコピーできます。")).frame(height: 260)
+            } else {
+                let calendar = Calendar.current
+                let days = Dictionary(grouping: items) { calendar.startOfDay(for: $0.date) }
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(days.keys.sorted(by: >), id: \.self) { date in
+                        Text(calendar.isDateInToday(date) ? "今日" : calendar.isDateInYesterday(date) ? "昨日" :
+                             date.formatted(.dateTime.year().month().day().locale(Locale(identifier: "ja_JP"))))
+                            .fontWeight(.medium).foregroundStyle(.secondary).padding(.vertical, 10)
+                        ForEach(days[date] ?? []) { item in
+                            HistoryRow(app: app, item: item)
+                            Divider()
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct CopyIcon: View {
+    let visible: Bool
+    let action: () -> Void
+    @FocusState private var focused: Bool
+    private let hovered = State(initialValue: false)
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "doc.on.doc")
+                .frame(width: 30, height: 30)
+                .background(.primary.opacity(hovered.wrappedValue ? 0.08 : 0), in: RoundedRectangle(cornerRadius: 8))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).focused($focused)
+        .onHover { hovered.wrappedValue = $0 }
+        .foregroundStyle(visible || focused || hovered.wrappedValue ? Color.primary : .clear)
+        .accessibilityLabel("コピー").help("コピー")
     }
 }
 
@@ -179,6 +238,7 @@ private struct HistoryTabs: View {
 private struct HistoryRow: View {
     let app: App
     let item: HistoryItem
+    private let hovered = State(initialValue: false)
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -186,12 +246,15 @@ private struct HistoryRow: View {
                 Text(item.date, style: .time).monospacedDigit().foregroundStyle(.secondary)
                 Text(item.title).fontWeight(.medium)
                 Spacer()
-                Button("コピー", systemImage: "doc.on.doc") { app.copyText(item.text) }
+                CopyIcon(visible: hovered.wrappedValue || app.history.recovery != nil) { app.copyText(item.text) }
                 Menu("その他", systemImage: "ellipsis") {
                     if item.text != item.raw {
                         Button("原文をコピー") { app.copyText(item.raw) }
                     }
-                    Button("削除", role: .destructive) { app.history.removeAll { $0.id == item.id } }
+                    Button("削除", role: .destructive) {
+                        if app.history.recovery?.id == item.id { app.history.recovery = nil }
+                        else { app.history.delete(item) }
+                    }
                 }.labelStyle(.iconOnly).menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
             }
             Text(item.text).font(.system(size: 15)).textSelection(.enabled).lineSpacing(4)
@@ -200,6 +263,6 @@ private struct HistoryRow: View {
                     Text(item.raw).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                 }.foregroundStyle(.secondary)
             }
-        }.padding(.vertical, 15)
+        }.padding(.vertical, 10).contentShape(Rectangle()).onHover { hovered.wrappedValue = $0 }
     }
 }

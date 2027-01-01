@@ -109,7 +109,7 @@ struct AppPreferenceTests {
         let app = univo.App()
         let saved = UserDefaults.standard.data(forKey: "workspace")
         defer { UserDefaults.standard.set(saved, forKey: "workspace") }
-        app.history = [HistoryItem(mode: .translate, raw: "元の発話", output: "直前の翻訳")]
+        app.history.record(HistoryItem(mode: .translate, raw: "元の発話", output: "直前の翻訳"), needsCopy: false)
         app.provider = .databricks
         app.tour = .keys
         app.hotKeyPressed(.translate)
@@ -160,7 +160,7 @@ struct AppPreferenceTests {
         if case .practice = external.delivery { Issue.record("背面のツアーに入力しようとしています") }
         app.tour = .done
         #expect(app.practiceText.isEmpty)
-        #expect(app.history.first?.raw == "元の発話" && app.history.first?.text == "直前の翻訳")
+        #expect(app.history.items.first?.raw == "元の発話" && app.history.items.first?.text == "直前の翻訳")
         app.tour = nil
         let normal = try #require(app.makeRecordingRun(.dictate))
         #expect((normal.provider as? DatabricksProvider)?.expectedHost == workspace.host)
@@ -209,7 +209,7 @@ struct AppPreferenceTests {
         defer { app.settings.close() }
         for output in ["整文結果", nil] {
             await app.deliver(unavailable, words: "原文", output: output)
-            #expect(app.tour == nil && app.pane == .history && app.history.first?.text == (output ?? "原文"))
+            #expect(app.tour == nil && app.pane == .history && app.history.items.first?.text == (output ?? "原文"))
             app.startTour()
             #expect(app.tour == .list && app.practiceText == "メモ")
         }
@@ -451,30 +451,29 @@ struct AppPreferenceTests {
         }
     }
 
-    @Test func sessionHistoryAndDictionaryHaveSeparateLifetimes() async throws {
+    @Test func recordingKeepsDictionarySnapshotAndHonorsRetention() async throws {
         _ = NSApplication.shared
         let defaults = UserDefaults.standard
-        let saved = ["keepHistory", "dictionary", "deepContext"].map { ($0, defaults.object(forKey: $0)) }
+        let saved = ["dictionary", "deepContext"].map { ($0, defaults.object(forKey: $0)) }
         defer { for (key, value) in saved { defaults.set(value, forKey: key) } }
         for (key, _) in saved { defaults.removeObject(forKey: key) }
         let app = univo.App()
         app.provider = .chatGPT
         app.chatGPT = try sampleSession()
         app.dictionary = ["ゆにぼ": "univo"]
-        #expect(!app.keepHistory && !app.deepContext)
+        #expect(app.history.retention == .week && !app.deepContext)
         let run = try #require(app.makeRecordingRun(.dictate))
         #expect(run.context == nil && run.dictionary["ゆにぼ"] == "univo")
         app.dictionary = ["ゆにぼ": "UNIVO"]
         #expect(run.dictionary["ゆにぼ"] == "univo")
-        for i in 1...2 { await app.deliver(run, words: String(i), output: nil) }
-        #expect(app.history.map(\.text) == ["2"])
-        app.keepHistory = true
-        for i in 3...23 { await app.deliver(run, words: String(i), output: nil) }
-        #expect(app.history.count == 20 && app.history.last?.text == "4")
-        app.keepHistory = false
-        #expect(app.history.map(\.text) == ["23"])
-        let reopened = univo.App()
-        #expect(reopened.history.isEmpty && reopened.dictionary["ゆにぼ"] == "UNIVO")
+        for i in 1...23 { await app.deliver(run, words: String(i), output: nil) }
+        #expect(app.history.items.count == 23 && app.history.items.first?.text == "23")
+        app.history.setRetention(.off)
+        await app.deliver(run, words: "未整文", output: nil)
+        #expect(app.history.items.isEmpty && app.history.recovery?.text == "未整文")
+        app.windowWillClose(Notification(name: NSWindow.willCloseNotification))
+        #expect(app.history.recovery == nil)
+        #expect(univo.App().dictionary["ゆにぼ"] == "UNIVO")
     }
 
     @Test func developerOverridesAreOptInAndIndependent() throws {
@@ -569,7 +568,7 @@ struct AppPreferenceTests {
         _ = NSApplication.shared
         let app = univo.App()
         let defaults = UserDefaults.standard
-        let saved = ["model", "effort", "chatGPTModel", "chatGPTEffort", "customChatGPT", "customDatabricks", "dictionary", "keepHistory", "deepContext", "language", "workspace", "microphoneID"].map { ($0, defaults.object(forKey: $0)) }
+        let saved = ["model", "effort", "chatGPTModel", "chatGPTEffort", "customChatGPT", "customDatabricks", "dictionary", "deepContext", "language", "workspace", "microphoneID"].map { ($0, defaults.object(forKey: $0)) }
         defer {
             for (key, value) in saved { defaults.set(value, forKey: key) }
         }
@@ -687,7 +686,6 @@ struct AppPreferenceTests {
         app.tour = nil
         app.microphoneID = ""
         app.deepContext = false
-        app.keepHistory = false
         app.dictionary = [:]
         app.pane = .home
         try await snapshot("home")
@@ -701,13 +699,12 @@ struct AppPreferenceTests {
         app.shortcutStyle = .fn
         app.pane = .history
         try await snapshot("result-empty")
-        app.keepHistory = true
-        app.history = [
+        for item in [
             HistoryItem(mode: .translate, raw: "来週の火曜、じゃなくて、水曜の午後は空いていますか？",
                         output: "Are you free next Wednesday afternoon?"),
             HistoryItem(mode: .dictate, raw: "あのー佐藤さんに資料を共有してください", output: "佐藤さんに資料を共有してください。"),
-            HistoryItem(mode: .dictate, raw: "明日の打ち合わせは、4時からお願いします。", output: nil)
-        ]
+            HistoryItem(date: Date().addingTimeInterval(-86400), mode: .dictate, raw: "明日の打ち合わせは、4時からお願いします。", output: nil)
+        ].reversed() { app.history.record(item, needsCopy: false) }
         try await snapshot("history")
         window.appearance = NSAppearance(named: .darkAqua)
         try await snapshot("history-dark")
@@ -724,7 +721,12 @@ struct AppPreferenceTests {
         window.appearance = NSAppearance(named: .darkAqua)
         try await snapshot("home-dark")
         window.appearance = NSAppearance(named: .aqua)
-        app.history = []
+        app.pane = .history
+        app.history.setRetention(.off)
+        try await snapshot("history-off")
+        app.history.record(HistoryItem(mode: .dictate, raw: "来週の予定を確認します。", output: nil), needsCopy: true)
+        try await snapshot("history-recovery")
+        app.history.setRetention(.week)
         app.customDatabricks = true
         app.pane = .advanced
         try await snapshot("databricks-advanced")

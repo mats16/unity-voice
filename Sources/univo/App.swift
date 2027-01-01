@@ -144,13 +144,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
         didSet { if message.isEmpty { showUsage = false } }
     }
     var loginBusy = false
-    var history: [HistoryItem] = []
-    var keepHistory = UserDefaults.standard.bool(forKey: "keepHistory") {
-        didSet {
-            UserDefaults.standard.set(keepHistory, forKey: "keepHistory")
-            if !keepHistory { history = Array(history.prefix(1)) }
-        }
-    }
+    let history = History()
     var dictionary = UserDefaults.standard.dictionary(forKey: "dictionary") as? [String: String] ?? [:] {
         didSet { UserDefaults.standard.set(dictionary, forKey: "dictionary") }
     }
@@ -203,6 +197,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
     }()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        history.open(directory: URL.applicationSupportDirectory.appending(path: "univo/History"), defaults: .standard)
         screenAllowed = deepContext && CGPreflightScreenCaptureAccess()
         let edit = NSMenu(title: "編集")
         for (title, action, key) in [("カット", #selector(NSText.cut(_:)), "x"),
@@ -252,6 +247,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
+        history.prune()
         screenAllowed = deepContext && CGPreflightScreenCaptureAccess()
         microphone = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
         if !busy { configureShortcuts() }
@@ -573,7 +569,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
             }
         }
         discard.isHidden = !phase.canCancel
-        copy.isEnabled = !history.isEmpty
+        copy.isEnabled = !history.items.isEmpty
         if busy {
             hud.setContentSize(RecordingView.size(for: phase.target))
             if let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main {
@@ -618,6 +614,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
         open(configured ? .home : .account)
     }
     func windowWillClose(_ notification: Notification) {
+        history.recovery = nil
         cancelSignIn()
         pausedPractice = nil
         if tour != nil {
@@ -632,7 +629,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
     }
 
     @objc func copyLatest() {
-        if let latest = history.first { copyText(latest.text) }
+        history.prune()
+        if let latest = history.items.first { copyText(latest.text) }
     }
     func copyText(_ text: String) {
         NSPasteboard.general.clearContents()
@@ -640,6 +638,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
         message = "コピーしました。"
     }
     func menuNeedsUpdate(_ menu: NSMenu) {
+        history.prune()
         updateMenu()
         checkUpdates.isEnabled = canCheckForUpdates
     }
@@ -814,10 +813,14 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
                 message = "入力先が変わったため、練習欄に入力しませんでした。"
             }
         case let .external(target):
-            history.insert(HistoryItem(mode: run.mode, raw: words, output: output), at: 0)
-            history = Array(history.prefix(keepHistory ? 20 : 1))
-            guard let output else { selectPane(.history); return }
+            let item = HistoryItem(mode: run.mode, raw: words, output: output)
+            guard let output else {
+                history.record(item, needsCopy: true)
+                selectPane(.history)
+                return
+            }
             let insertion = await target?.insert(output) ?? .unavailable
+            history.record(item, needsCopy: insertion != .inserted)
             guard !Task.isCancelled else { return }
             if insertion == .inserted {
                 message = "入力しました。"
