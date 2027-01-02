@@ -15,10 +15,21 @@ import Testing
     let trip = try #require(fresh.first { $0.input.hasPrefix("行き") })
     #expect(trip.passes("行きは電車、帰りは飛行機です。"))
     #expect(trip.passes("行きが電車で帰りが飛行機です。"))
+    #expect(trip.passes("行きは、電車で、帰りは、飛行機です。"))
+    #expect(trip.passes("行きが、電車で、帰りが、飛行機です。"))
     #expect(!trip.passes("行きが飛行機で帰りが電車です。"))
+    #expect(!trip.passes("行きが、飛行機で帰りは、電車。行きは電車で帰りは飛行機です。"))
     let merge = try #require(fresh.first { $0.input.hasPrefix("テストが") })
     #expect(merge.passes("テストが通っても、マージはしないこと。レビューが終わるまでは、待ってください。"))
     #expect(!merge.passes("テストが通っても待ってください。レビューが終わるまではマージはしないこと。"))
+}
+
+@Test func topicCommasAreIgnoredOnlyForPairedPhrases() throws {
+    let code = try #require(transfer.first { $0.input.hasPrefix("青の品番") })
+    let answer = "青の品番は、ZX-14で、黒は、ZX-41のまま。"
+    #expect(code.passes(answer))
+    #expect(!code.passes("青の品番は、ZX-41。" + answer))
+    #expect(!Example("質問", ["違い"], ["とは、"]).passes("違いとは、何ですか？"))
 }
 
 @Test func framingLabelsFailOnlyAtTheStart() throws {
