@@ -42,6 +42,7 @@ next="$stage/Unity Voice.app"
 mkdir -p "$next/Contents/MacOS" "$next/Contents/Resources"
 cp Info.plist "$next/Contents/"
 cp AppIcon.icns "$next/Contents/Resources/"
+cp LICENSE "$next/Contents/Resources/LICENSE.txt"
 cp .build/release/UnityVoice "$next/Contents/MacOS/Unity Voice"
 cp -R .build/release/UnityVoice_UnityVoice.bundle "$next/Contents/Resources/"
 sparkle=.build/artifacts/sparkle/Sparkle
@@ -69,7 +70,15 @@ if [[ ${1:-} == --release ]]; then
     xcrun stapler validate "$next"
     spctl --assess --type execute --verbose "$next"
     output=$(mktemp -d "$PWD/.build/v$version.XXXXXXXX")
-    ditto -c -k --keepParent --norsrc "$next" "$output/unity-voice-$version.zip"
+    dmg="$output/unity-voice-$version.dmg"
+    mkdir "$stage/image"
+    mv "$next" "$stage/image/"
+    ln -s /Applications "$stage/image/Applications"
+    hdiutil create -volname "Unity Voice" -srcfolder "$stage/image" -format UDZO "$dmg"
+    codesign --timestamp --sign "$identity" "$dmg"
+    xcrun notarytool submit "$dmg" --keychain-profile "$NOTARY_PROFILE" --wait
+    xcrun stapler staple "$dmg"
+    xcrun stapler validate "$dmg"
     cp .build/release-notes.md "$output/unity-voice-$version.md"
     "$sparkle/bin/generate_appcast" --account unity-voice --embed-release-notes \
         --full-release-notes-url https://github.com/mats16/unity-voice/releases \

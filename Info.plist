@@ -3,6 +3,7 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleName</key><string>Unity Voice</string>
+    <key>NSHumanReadableCopyright</key><string>© 2027 Kazuki Matsuda · MIT License</string>
     <key>CFBundleIconFile</key><string>AppIcon.icns</string>
     <key>CFBundleExecutable</key><string>Unity Voice</string>
     <key>CFBundleIdentifier</key><string>local.unity-voice.mac</string>

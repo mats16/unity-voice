@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import argparse
 import json
+import os
 import plistlib
 import re
 import subprocess
@@ -27,10 +28,19 @@ def release_base(tag):
     return "https://github.com/mats16/univo/releases" if tag == "v1.1.0" else BASE
 
 
+def verify_app(root, info):
+    app = root / (info["CFBundleName"] + ".app")
+    require(plistlib.loads((app / "Contents/Info.plist").read_bytes()) == info, "Wrong app metadata")
+    output("codesign", "--verify", "--deep", "--strict", app)
+    output("xcrun", "stapler", "validate", app)
+    output("spctl", "--assess", "--type", "execute", app)
+
+
 def verify(directory, tmp, version, info, base):
     feed = directory / "appcast.xml"
     slug = info["CFBundleName"].lower().replace(" ", "-")
-    archive = directory / f"{slug}-{version}.zip"
+    suffix = ".zip" if base == release_base("v1.1.0") else ".dmg"
+    archive = directory / f"{slug}-{version}{suffix}"
     data, _, footer = feed.read_bytes().rpartition(b"<!-- sparkle-signatures:\n")
     match = re.fullmatch(rb"edSignature: (\S+)\nlength: (\d+)\n-->\s*", footer)
     require(match and int(match[2]) == len(data), "Missing or invalid Sparkle signature block")
@@ -41,17 +51,25 @@ def verify(directory, tmp, version, info, base):
     require(item.findtext(NS + "version") == info["CFBundleVersion"] and
             item.findtext(NS + "shortVersionString") == version, "Wrong feed version")
     require(enclosure.get("url") == f"{base}/download/v{version}/{archive.name}" and
-            int(enclosure.get("length")) == archive.stat().st_size, "Wrong ZIP URL or size")
+            int(enclosure.get("length")) == archive.stat().st_size, "Wrong archive URL or size")
     signed = tmp / "signed.xml"
     signed.write_bytes(data)
     output("swift", Path(__file__).with_name("verify.swift"), info["SUPublicEDKey"],
            signed, match[1].decode(), archive, enclosure.attrib[NS + "edSignature"])
-    output("ditto", "-x", "-k", archive, tmp)
-    app = tmp / (info["CFBundleName"] + ".app")
-    require(plistlib.loads((app / "Contents/Info.plist").read_bytes()) == info, "Wrong app metadata")
-    output("codesign", "--verify", "--deep", "--strict", app)
-    output("xcrun", "stapler", "validate", app)
-    output("spctl", "--assess", "--type", "execute", app)
+    if suffix == ".zip":
+        output("ditto", "-x", "-k", archive, tmp)
+        verify_app(tmp, info)
+    else:
+        output("codesign", "--verify", "--strict", archive)
+        output("xcrun", "stapler", "validate", archive)
+        output("spctl", "--assess", "--type", "open", "--context", "context:primary-signature", archive)
+        mount = tmp / "image"
+        output("hdiutil", "attach", "-readonly", "-nobrowse", "-mountpoint", mount, archive)
+        try:
+            require(os.readlink(mount / "Applications") == "/Applications", "Wrong Applications link")
+            verify_app(mount, info)
+        finally:
+            output("hdiutil", "detach", mount)
     return feed, archive
 
 

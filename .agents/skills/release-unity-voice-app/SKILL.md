@@ -18,7 +18,7 @@ Run from the repository root. Follow [AGENTS.md](../../../AGENTS.md) for testing
 
 Use the matching Developer ID Application identity from `security find-identity -v -p codesigning` and an existing Apple notarytool keychain profile. Set `CODE_SIGN_IDENTITY` and `NOTARY_PROFILE` to their names. The Sparkle signing account is `unity-voice`. Never export or replace the private key.
 
-Run [scripts/build-app.sh](../../../scripts/build-app.sh) with `--release`. It signs a Universal app, submits it to Apple, staples and validates the ticket, and generates the signed ZIP and feed. Save the output directory printed on success as `dir`. If Apple rejects the submission, use `xcrun notarytool log ID --keychain-profile "$NOTARY_PROFILE"` to inspect the cause. Check history before retrying an interrupted submission.
+Run [scripts/build-app.sh](../../../scripts/build-app.sh) with `--release`. It signs and notarizes the Universal app using a temporary ZIP, then signs and notarizes the DMG containing the stapled app and an Applications link. Sparkle signs the final stapled DMG and feed. Save the output directory printed on success as `dir`. If Apple rejects either submission, use `xcrun notarytool log ID --keychain-profile "$NOTARY_PROFILE"` to inspect the cause. Check history before retrying an interrupted submission.
 
 ## Verify and publish
 

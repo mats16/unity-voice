@@ -8,12 +8,9 @@ macOS 26 以降のメニューバーアプリです。音声は Mac で文字に
 
 更新のためにアプリを終了・再起動する前に、履歴機能のない旧版の直前の結果や、未保存の結果を必要に応じてコピーしてください。
 
-[GitHub Releases](https://github.com/mats16/unity-voice/releases/latest) から ZIP をダウンロードして展開し、中のアプリを「アプリケーション」に移動します。Apple シリコンと Intel の両方に対応しています。
+[GitHub Releases](https://github.com/mats16/unity-voice/releases/latest) から `unity-voice-<バージョン>.dmg` をダウンロードして開きます。`Unity Voice.app` を同じウィンドウの「アプリケーション」にドラッグし、ディスクイメージを取り出します。Apple シリコンと Intel の両方に対応しています。
 
-| バージョン | ダウンロードする ZIP | 展開後のアプリ |
-| --- | --- | --- |
-| 1.1.0 | `univo-1.1.0.zip` | `univo.app` |
-| 1.1.0 より新しい版 | `unity-voice-<バージョン>.zip` | `Unity Voice.app` |
+旧版の 1.1.0 は `univo-1.1.0.zip` を展開し、`univo.app` を「アプリケーション」に移動します。
 
 1.0 をお使いの場合は、録音や翻訳を終えて旧版を終了し、上記の手順で一度だけ入れ替えてください。
 
@@ -21,7 +18,7 @@ macOS 26 以降のメニューバーアプリです。音声は Mac で文字に
 
 録音、文字起こし、整文、翻訳、ログイン、CLI のインストール中は更新を確認できません。更新の確認後にこれらの処理を始めると、Unity Voice は処理中の再起動を見送り、メニューバーに「終了時に更新」と表示します。処理が終わってから Unity Voice を終了すると、準備済みの更新が適用されます。
 
-更新の確認とダウンロードには GitHub Releases を使います。自動チェックは行いません。音声や文字起こし、選択中のテキスト、ログイン情報は GitHub に送りません。Unity Voice は更新情報と ZIP の署名を検証します。
+更新の確認とダウンロードには GitHub Releases を使います。自動チェックは行いません。音声や文字起こし、選択中のテキスト、ログイン情報は GitHub に送りません。Unity Voice は更新情報とダウンロードしたファイルの署名を検証します。
 
 ## 初回の設定
 
@@ -172,3 +169,7 @@ swift test -c release
 1. `Sources/VoiceCore` に [ModelProvider](Sources/VoiceCore/ModelProvider.swift) を実装します。`model` にモデル名を持たせ、`complete(_:)` で整文・翻訳の指示と文字起こしを受け取ります。認証と通信はプロバイダー側で行い、応答が完了したら `FormattingResult` を返します。失敗時はエラーを返し、他のサービスへ転送しません。[通信を使わない実装例](Tests/VoiceCoreTests/ModelProviderTests.swift)もあります。
 2. [App.Provider](Sources/UnityVoice/Provider.swift) に選択肢と表示文言を追加し、`configuredProvider` で利用者が確認した接続先からプロバイダーを作ります。ログインと切り替えのボタンはこの一覧から生成されます。
 3. [App.swift](Sources/UnityVoice/App.swift) に接続の復元と切り替え、[LoginView.swift](Sources/UnityVoice/LoginView.swift) に認証操作、[Views.swift](Sources/UnityVoice/Views.swift) にモデル設定を追加します。録音開始時に選んだ接続先が変わった場合は、送信前に処理を中止して再選択を求めます。
+
+## ライセンス
+
+Unity Voice は [MIT ライセンス](LICENSE) で配布しています。
