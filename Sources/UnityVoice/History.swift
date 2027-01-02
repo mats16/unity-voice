@@ -37,6 +37,7 @@ final class History {
     private(set) var unsaved = Set<UUID>()
     private var failedDeletes = Set<UUID>()
     var warning: String? {
+        if pendingPurge { return "保存済みの履歴を削除できませんでした。削除を自動で再試行します。" }
         if !pendingDeletion.isEmpty { return "期限切れの履歴を削除できませんでした。再試行が成功するまで「保存しない」のみ選べます。" }
         if !failedDeletes.isEmpty { return "履歴を削除できませんでした。もう一度お試しください。" }
         if let storageWarning { return storageWarning }
@@ -50,14 +51,27 @@ final class History {
     @ObservationIgnored private var database: HistoryDatabase?
     @ObservationIgnored private var defaults: UserDefaults?
     @ObservationIgnored private var timer: Task<Void, Never>?
+    private var pendingPurge = false
+    private var directory: URL?
     private var pendingDeletion = Set<UUID>()
     @ObservationIgnored private var retryDelay: TimeInterval = 1
 
+    func disableStorage() {
+        retention = .off
+        storageWarning = "履歴を安全に開けないため、今回は履歴の保存と設定変更を停止しています。"
+    }
+
     func open(directory: URL, defaults: UserDefaults, now: Date = .now) {
+        self.directory = directory
         self.defaults = defaults
         let saved = defaults.object(forKey: "historyRetention")
         let policy = saved == nil ? .week : (saved as? String).flatMap(Retention.init(rawValue:))
         retention = policy ?? .off
+        if policy == .off {
+            pendingPurge = true
+            prune(now: now)
+            return
+        }
         do {
             let db = try HistoryDatabase(directory: directory)
             database = db
@@ -66,8 +80,7 @@ final class History {
                 storageWarning = "保持期間が不明です。履歴の保存を停止しました。保持期間を選び直してください。"
                 return
             }
-            if retention == .off { try db.clear() }
-            else { items = try db.read() }
+            items = try db.read()
             prune(now: now)
         } catch {
             database = nil
@@ -109,6 +122,7 @@ final class History {
     }
 
     var availableRetentions: [Retention] {
+        if defaults == nil && storageWarning != nil { return [] }
         if !pendingDeletion.isEmpty || (defaults != nil && database == nil) { return [.off] }
         return Retention.allCases
     }
@@ -124,6 +138,7 @@ final class History {
             self.unresolved = nil
             storageWarning = nil
         }
+        if change.unknownStoredRows { pendingPurge = true }
         retention = policy
         defaults?.set(policy.rawValue, forKey: "historyRetention")
         prune(now: now)
@@ -144,17 +159,23 @@ final class History {
         pendingDeletion.formUnion(expiredIDs.subtracting(unsaved))
         unsaved.subtract(expiredIDs)
         if !expiredIDs.isEmpty { items.removeAll { expiredIDs.contains($0.id) } }
-        if !pendingDeletion.isEmpty {
-            do {
+        do {
+            if pendingPurge, let directory {
+                let db = try HistoryDatabase(directory: directory)
+                try db.clear()
+                database = db
+                pendingPurge = false
+                storageWarning = nil
+            } else if !pendingDeletion.isEmpty {
                 try database?.delete(pendingDeletion)
                 failedDeletes.subtract(pendingDeletion)
                 pendingDeletion.removeAll()
-                retryDelay = 1
-            } catch {
-                scheduleExpiry()
-                retryDelay = min(60, retryDelay * 2)
-                return
             }
+            retryDelay = 1
+        } catch {
+            scheduleExpiry()
+            retryDelay = min(60, retryDelay * 2)
+            return
         }
         scheduleExpiry()
     }
@@ -162,7 +183,7 @@ final class History {
     private func scheduleExpiry() {
         timer?.cancel()
         let next = items.lazy.compactMap { self.retention.expiry(of: $0.date) }.min()
-        let retry = pendingDeletion.isEmpty ? nil : Date.now.addingTimeInterval(retryDelay)
+        let retry = pendingDeletion.isEmpty && !pendingPurge ? nil : Date.now.addingTimeInterval(retryDelay)
         guard let date = [next, retry].compactMap({ $0 }).min() else { return }
         timer = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(max(0, date.timeIntervalSinceNow))) }

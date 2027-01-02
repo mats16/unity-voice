@@ -64,3 +64,11 @@ import Testing
     #expect(draft.reading.isEmpty)
     #expect(DictionaryView.Draft(original: "ネクソラ", word: "Nexora").reading == "ネクソラ")
 }
+
+@Test func katakanaAliasesRespectWordBoundaries() {
+    let spelling = Spelling(dictionary: ["リニア": "Linear"])
+    #expect(spelling.apply(to: "リニアで確認します。リニア・テスト") == "Linearで確認します。Linear・テスト")
+    for word in ["リニアモーターカー", "ノンリニア", "リニアー", "ﾘﾆｱﾓｰﾀｰｶｰ"] {
+        #expect(spelling.apply(to: word) == word)
+    }
+}

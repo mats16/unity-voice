@@ -283,7 +283,8 @@ extension HistoryTests {
 }
 
 extension HistoryTests {
-    @Test func lastExpiredRowIsRetriedWhileIdle() async throws {
+    @Test(arguments: [false, true])
+    func failedDeletionIsRetriedWhileIdle(startupPurge: Bool) async throws {
         let id = UUID().uuidString
         let directory = FileManager.default.temporaryDirectory.appending(path: id)
         let defaults = try #require(UserDefaults(suiteName: id))
@@ -298,19 +299,45 @@ extension HistoryTests {
         try #require(sqlite3_open(directory.appending(path: "history.sqlite").path, &db) == SQLITE_OK)
         defer { sqlite3_close(db) }
         try #require(sqlite3_exec(db, "BEGIN EXCLUSIVE", nil, nil, nil) == SQLITE_OK)
-        history.prune(now: .distantFuture)
-        try #require(history.items.isEmpty && history.warning != nil)
-        #expect(history.availableRetentions == [.off])
+        let retrying: History
+        if startupPurge {
+            defaults.set(Retention.off.rawValue, forKey: "historyRetention")
+            retrying = History()
+            retrying.open(directory: directory, defaults: defaults)
+            #expect(retrying.retention == .off)
+        } else {
+            retrying = history
+            history.prune(now: .distantFuture)
+        }
+        try #require(retrying.items.isEmpty && retrying.warning != nil)
+        #expect(retrying.availableRetentions == [.off])
         try #require(sqlite3_exec(db, "ROLLBACK", nil, nil, nil) == SQLITE_OK)
-        for _ in 0..<40 where history.warning != nil {
+        for _ in 0..<40 where retrying.warning != nil {
             try await Task.sleep(for: .milliseconds(100))
         }
-        #expect(history.warning == nil)
-        #expect(history.availableRetentions == Retention.allCases)
+        #expect(retrying.warning == nil)
+        #expect(retrying.availableRetentions == Retention.allCases)
         var query: OpaquePointer?
         try #require(sqlite3_prepare_v2(db, "SELECT count(*) FROM history", -1, &query, nil) == SQLITE_OK)
         defer { sqlite3_finalize(query) }
         try #require(sqlite3_step(query) == SQLITE_ROW)
         #expect(sqlite3_column_int(query, 0) == 0)
+    }
+}
+
+extension HistoryTests {
+    @Test func lockIOFailureLeavesRecoveryAvailableWithoutStorage() throws {
+        let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try Data().write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        #expect(throws: (any Error).self) { try UnityVoice.App.acquireInstanceLock(in: file) }
+        let app = UnityVoice.App()
+        app.configureHistory(lock: nil)
+        let history = app.history
+        history.setRetention(.week)
+        #expect(history.availableRetentions.isEmpty && history.retention == .off && history.warning != nil)
+        let item = HistoryItem(mode: .dictate, raw: "retry", output: nil)
+        history.record(item, needsCopy: true)
+        #expect(history.items.isEmpty && history.recovery?.id == item.id)
     }
 }

@@ -23,15 +23,15 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
     static func main() {
         let app = NSApplication.shared
         // Hold the lock before loading preferences or the history snapshot.
-        let lock: FileHandle
+        let lock: FileHandle?
         do {
             guard let handle = try acquireInstanceLock(in: support) else { return }
             lock = handle
         } catch {
-            NSAlert(error: error).runModal()
-            return
+            lock = nil
         }
         let delegate = App()
+        delegate.configureHistory(lock: lock)
         app.delegate = delegate
         app.setActivationPolicy(.accessory)
         withExtendedLifetime((delegate, lock)) { app.run() }
@@ -226,16 +226,17 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
         return panel
     }()
 
-    func applicationDidFinishLaunching(_ notification: Notification) {
+    func configureHistory(lock: FileHandle?) {
         // The SwiftPM executable and the bundle share one database and retention policy.
-        guard let defaults = Bundle.main.bundleIdentifier == Self.historyDomain ? UserDefaults.standard : UserDefaults(suiteName: Self.historyDomain) else {
-            let alert = NSAlert()
-            alert.messageText = "履歴の保存設定を読み込めませんでした。"
-            alert.runModal()
-            NSApp.terminate(nil)
+        guard lock != nil,
+              let defaults = Bundle.main.bundleIdentifier == Self.historyDomain ? UserDefaults.standard : UserDefaults(suiteName: Self.historyDomain) else {
+            history.disableStorage()
             return
         }
         history.open(directory: Self.support.appending(path: "History"), defaults: defaults)
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
         screenAllowed = deepContext && CGPreflightScreenCaptureAccess()
         let edit = NSMenu(title: "編集")
         for (title, action, key) in [("カット", #selector(NSText.cut(_:)), "x"),

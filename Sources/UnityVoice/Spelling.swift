@@ -17,8 +17,8 @@ struct Spelling {
             while start < text.endIndex, let range = text.range(of: alias, options: [.caseInsensitive, .widthInsensitive],
                                                                  range: start..<text.endIndex) {
                 start = text.index(after: range.lowerBound)
-                if alias.first?.isIdentifier == true, text[..<range.lowerBound].last?.isIdentifier == true { continue }
-                if alias.last?.isIdentifier == true, text[range.upperBound...].first?.isIdentifier == true { continue }
+                if let left = text[..<range.lowerBound].last, alias.first?.sharesWord(with: left) == true { continue }
+                if let right = text[range.upperBound...].first, alias.last?.sharesWord(with: right) == true { continue }
                 if edits.contains(where: { $0.range.overlaps(range) }) { continue }
                 edits.append((range, word))
                 start = range.upperBound
@@ -33,6 +33,15 @@ struct Spelling {
 }
 
 extension Character {
+    fileprivate func sharesWord(with neighbor: Character) -> Bool {
+        if isIdentifier { return neighbor.isIdentifier }
+        return isKatakana && neighbor.isKatakana
+    }
+
+    private var isKatakana: Bool {
+        String(self).wholeMatch(of: /[\p{sc=Katakana}ーｰ]/) != nil
+    }
+
     var isIdentifier: Bool {
         if isASCII { return isLetter || isNumber || self == "_" }
         return String(self).wholeMatch(of: /[\p{Latin}\p{Nd}＿]/) != nil
