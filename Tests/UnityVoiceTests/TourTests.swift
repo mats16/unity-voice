@@ -488,6 +488,34 @@ struct AppPreferenceTests {
         #expect(UnityVoice.App().dictionary["ゆにぼ"] == "UNIVO")
     }
 
+    @Test func databricksOverridesSurviveDefaultChanges() {
+        _ = NSApplication.shared
+        let defaults = UserDefaults.standard
+        let saved = ["customDatabricks", "model", "effort"].map { ($0, defaults.object(forKey: $0)) }
+        defer { for (key, value) in saved { defaults.set(value, forKey: key) } }
+
+        defaults.set(true, forKey: "customDatabricks")
+        defaults.removeObject(forKey: "model")
+        defaults.removeObject(forKey: "effort")
+        let old = UnityVoice.App()
+        #expect(old.databricksModel == "system.ai.gpt-6-luna" && old.databricksEffort == "medium")
+        defaults.set("none", forKey: "effort")
+        let effortOnly = UnityVoice.App()
+        #expect(effortOnly.databricksModel == "system.ai.gpt-6-luna" && effortOnly.databricksEffort == "none")
+        defaults.removeObject(forKey: "effort")
+        defaults.set("my.schema.experimental", forKey: "model")
+        let modelOnly = UnityVoice.App()
+        #expect(modelOnly.databricksModel == "my.schema.experimental" && modelOnly.databricksEffort == "medium")
+
+        defaults.removeObject(forKey: "model")
+        defaults.set(false, forKey: "customDatabricks")
+        let fresh = UnityVoice.App()
+        fresh.customDatabricks = true
+        fresh.databricksEffort = "high"
+        let restored = UnityVoice.App()
+        #expect(restored.databricksModel == "system.ai.glm-5-3-flash" && restored.databricksEffort == "high")
+    }
+
     @Test func developerOverridesAreOptInAndIndependent() throws {
         _ = NSApplication.shared
         let app = UnityVoice.App()
@@ -501,13 +529,13 @@ struct AppPreferenceTests {
         app.connections = [(Workspace(name: "demo", host: "https://demo.cloud.databricks.com"), true)]
         app.selectedWorkspace = app.profiles[0]
         app.databricksModel = "my.schema.experimental"
-        app.databricksEffort = "low"
+        app.databricksEffort = "medium"
         app.customDatabricks = false
         let standard = try #require(app.configuredProvider as? DatabricksProvider)
-        #expect(standard.model == "system.ai.gpt-6-luna" && standard.effort == "medium")
+        #expect(standard.model == "system.ai.glm-5-3-flash" && standard.effort == "low")
         app.customDatabricks = true
         let experiment = try #require(app.configuredProvider as? DatabricksProvider)
-        #expect(experiment.model == "my.schema.experimental" && experiment.effort == "low")
+        #expect(experiment.model == "my.schema.experimental" && experiment.effort == "medium")
         app.provider = .chatGPT
         app.chatGPT = try sampleSession()
         app.customChatGPT = false
@@ -769,8 +797,10 @@ struct AppPreferenceTests {
         app.history.record(HistoryItem(mode: .dictate, raw: "来週の予定を確認します。", output: nil), needsCopy: true)
         try await snapshot("history-recovery")
         app.history.setRetention(.week)
-        app.customDatabricks = true
+        app.customDatabricks = false
         app.presentPreferences(.advanced)
+        try await snapshot("databricks-default")
+        app.customDatabricks = true
         try await snapshot("databricks-advanced")
         app.chatGPTClients = ["test-12345678"]
         app.presentPreferences(.account)

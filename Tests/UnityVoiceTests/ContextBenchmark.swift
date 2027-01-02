@@ -98,6 +98,7 @@ func compareContext() async throws {
         let url = "data:image/png;base64," + png.base64EncodedString()
         print("SCREEN\t\(i)\t\(ocr)\t\(ms(encode))\t\(png.count)\t\(lines)")
         let formatter = TranscriptFormatter(locale: Locale(identifier: words.allSatisfy(\.isASCII) ? "en_US" : "ja_JP"))
+            .resolved(for: provider)
         let input = try formatter.input(for: words)
         let arms = ProcessInfo.processInfo.environment["VOICE_CONTEXT_TERMS_ONLY"] == "1"
             ? ["terms"] : mixed ? ["image", "terms"] : ["base", "ocr", "image", "terms"]
@@ -111,7 +112,7 @@ func compareContext() async throws {
                     let hinted = try formatter.input(for: words, spellings: hints)
                     body = try #require(JSONSerialization.jsonObject(with: provider.requestBody(for: hinted)) as? [String: Any])
                 } else if arm != "base" {
-                    var content: [[String: String]] = [["type": "input_text", "text": words]]
+                    var content: [[String: String]] = [["type": "input_text", "text": input.transcript]]
                     if arm == "ocr" {
                         content.append(["type": "input_text", "text": "Reference:\n" + lines.joined(separator: "\n")])
                     } else {

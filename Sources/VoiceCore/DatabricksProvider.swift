@@ -1,8 +1,8 @@
 import Foundation
 
 public struct DatabricksProvider: ModelProvider {
-    public static let recommendedModel = "system.ai.gpt-6-luna"
-    public static let recommendedEffort = "medium"
+    public static let recommendedModel = "system.ai.glm-5-3-flash"
+    public static let recommendedEffort = "low"
 
     private let profile: String
     let expectedHost: String?
