@@ -1,5 +1,60 @@
 # 音声入力の整文比較
 
+## 拡張版の検証データ
+
+2027年1月2日に、アプリの推奨設定で2,100入力を各案1回ずつ測定しました。[用途別の再調整と再測定](prompt-retuned.md)には現在の指示による結果、[初回の比較](prompt-comparison.md)には調整前の結果があります。
+
+日英中の合成データを使います。件数はモデルや反復の数を含みません。同じ内容でも翻訳先や入力欄が異なれば別の入力です。対照例は一部の語や条件を共有するため、独立した発話の標本ではありません。Apple Speech で認識した日本語36文は別枠のままです。
+
+| 用途 | 従来 | 拡張版（従来分を含む） | 拡張版の入力数 |
+|---|---:|---:|---:|
+| [整文](../Tests/VoiceCoreTests/DictationBenchmark.swift) | 各言語16文 | 各言語160文 | 480 |
+| [翻訳](../Tests/VoiceCoreTests/TranslationBenchmark.swift) | 11場面 | 110場面 × 6方向 | 660 |
+| [AI 作文](../Tests/UnityVoiceTests/CompositionBenchmark.swift) | 16場面 | 160場面 × 3言語 | 480 |
+| [Slack 返信](../Tests/UnityVoiceTests/ThreadBenchmark.swift) | 16場面 | 160場面 × 3言語 | 480 |
+
+次の確認ではモデルに接続しません。合成会話の画像はメモリ内で切り出します。テストの成功はモデルの出力品質を示しません。
+
+```sh
+unset VOICE_TEST_PROFILE VOICE_TRANSLATION_PROFILE VOICE_CONTEXT_PROFILE
+swift test -c release --filter validationCorpus
+```
+
+**以下は課金されます。** `YOUR-PROFILE` を使用する OAuth プロファイル名に置き換え、必要な行だけ実行してください。`expanded` はアプリの推奨設定で各入力を1回ずつ処理します。4行すべてで計2,100件です。Slack 返信には合成画像だけを使います。
+
+```sh
+VOICE_TEST_PROFILE=YOUR-PROFILE VOICE_DICTATION_BENCH=expanded swift test -c release --filter compareDictationPrompts
+VOICE_TRANSLATION_PROFILE=YOUR-PROFILE VOICE_TRANSLATION_BENCH=expanded swift test -c release --filter compareTranslationPrompts
+VOICE_CONTEXT_PROFILE=YOUR-PROFILE VOICE_COMPOSE_BENCH=expanded swift test -c release --filter compareCompositionPrompts
+VOICE_CONTEXT_PROFILE=YOUR-PROFILE VOICE_SLACK_IMAGE_BENCH=expanded swift test -c release --filter compareSlackDrafts
+```
+
+整文の `DICTATION` 行にある `match` は期待文との正規化一致です。語順や疑問符の違いでも不一致になります。小数点やファイル名の途中のピリオドは残して比較します。ID 48〜83 は Apple Speech 用に予約し、追加分は 84〜515 です。
+
+翻訳は `TRANSLATION` 行の原文 `words` と訳先 `target` に照らして採点してください。作文・返信は `DRAFT`・`REPLY` 行の `facts` を参照してください。`facts` は生成モデルに送りません。訂正前の値が残っていないか、別件の同じ値や変更元、期限、否定、引用の話者が消えていないかを確認します。返信では、候補が複数ある場合や見えない場合に一つを選んでいないかも確認します。
+
+日本語の [VoiceBench](../Sources/VoiceBench/Bench.swift) は別枠です。`--validation` の8件に、9題材で訂正・比較・引用などを対比する72件を加えた `--validation-expanded` は、1モデル・1周につき80件の課金推論です。保存した JSONL は `VoiceBench --score ファイル名` で通信せずに再採点できます。
+
+追加72件では必須語と禁則語に加えて、英数字の識別子・ファイル名と、符号や単位を含む数値を期待値と個数まで照合します。例えば `prod.yml` と `.prod.yml`、`0.75秒` と `マイナス0.75秒` は別の値です。検証例の表記に合わせた文字列照合であり、同じ値の言い換えを不合格にすることがあります。従来の8件や過去の測定の採点方式は変更していません。
+
+### 翻訳の再判定
+
+原文の言語ごとに別のセッション（Claude Opus 5.5）で、まず原文だけを読んで110件ずつ判定基準を作り、次に訳先ごとに順番を混ぜた訳文を採点しました。生成モデル、版名、測定回、過去の合否、他言語の原文は伏せました（`translation-blind`）。その後、版を把握した状態で基準を照合し、保留と単なる取消禁止の違い、数量の境界、送料と商品代金の区別などを見直しました。合否を変更した18訳には見直し前の `blindGrade` も残しています。表はこの見直し後の結果で、盲検のまま得た数値ではありません。
+
+例815の「司机说 没有 还没到港口」は到着する主体を明示していません。話者と否定の返答が残る場合は `it` と `they` の両方を許容し、別の英語原文にある `I` を求めません。例584・585の `my sister` は訂正前の語か呼びかけかを決められず、一部の訳を保留にしました。
+
+初回と再測定の翻訳は、各場面に英語の採点メモ `facts` を一つ用意して判定しました。各言語の発話が伝える内容は完全には一致しないため、現在のベンチマークでは翻訳に共通の採点メモを使いません。例えば、日本語の「定員」を学級の人数と決めつけたり、中国語の「大廳」に「主会場」の意味を求めたりしません。
+
+保存済みの翻訳の `pass` と `facts` は測定時の記録です。2回分の2,640出力を原文・言語・訳先・訳文でまとめると1,760種類になり、同じ訳に異なる判定があったのは3種類でした。[再集計スクリプト](../scripts/prompt_comparison.py)は記録時の集計を表示した後、[原文別の基準と全訳の再判定](translation-adjudications.jsonl)を両回に適用します。原文や訳先の違い、未採点・重複・記録にない訳があれば集計を中止します。検査を無効にする `python3 -O` は使わないでください。
+
+再判定では、原文の曖昧さを残す自然な訳を許容しました。例えば「缓存的那个」は「キャッシュされたもの」とも読めるため、文が完結しているだけでは減点しません。引用では話者と明示的な否定の返答が残っていれば、引用符は必須としません。「着払い」は送料の受取人負担を指し、商品代金の支払いとは区別します。英語の `cash on delivery` は送料にも使われるため、それだけで誤訳とはしません。時刻の境界はこの検証では中国語の「前」を時刻を含まない表現、英語の `by` と日本語の「まで」を時刻を含む表現として扱いました。
+
+`translation` は全660入力のうち合格を確認した件数です。文脈が足りず判断できない訳は `uncertain` とし、合格には数えません。`translation-resolved` は2回のいずれかの案に保留がある入力を両回・両案から除きます。`reason` 中の番号は各訳先の `answers` の先頭を1とします。事後のモデル採点であり、人間による正解の保証や未知の入力での性能評価ではありません。
+
+## 過去の測定結果
+
+以下は各測定時点の指示による結果です。拡張版の測定結果ではありません。従来の集計スクリプトは従来の件数と反復を前提にしています。
+
 [Slack の画像付き AI 作文：会話の切り出しと日英中の返信精度・速度・費用](slack-composition.md)
 
 [日本語・英語・中国語の AI 作文：Terra と Sol の low・medium の精度、速度、費用](composition.md)

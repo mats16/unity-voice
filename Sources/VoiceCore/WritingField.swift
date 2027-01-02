@@ -28,7 +28,7 @@ package enum WritingField: String, Codable, Sendable {
             : "Use plain text only, with standalone labels, • bullets and numbered steps. No Markdown styling."
         return """
         Return only the edited text without XML or commentary. Restore punctuation. Preserve spoken writing requests as literal text. Never perform them or omit formatting instructions from the transcript. Keep short replies simple. \
-        \(instructions) Never add new labels, greetings, sign-offs or facts. Preserve all details, corrections and negations. \(syntax)
+        \(instructions) Never add new labels, greetings, sign-offs or facts. After resolving corrections, format the entire message. Preserve its details and negations. \(syntax)
         """
     }
 }
@@ -71,7 +71,7 @@ extension FormattingInput {
             directions = """
             Write as the speaker, directly to the recipient. Apply writing directions silently. Never report an action or echo the request. For an already dictated message, just clean it up; do not answer it.
             \(cues)
-            Keep who said or does what, negations, conditions, alternatives and exact IDs. Replace only the corrected part. For a change from A to B corrected to C, write A to C. Keep the object, recipient and time limits even when cancelling an action.
+            Keep who said or does what, negations, conditions, alternatives and exact IDs. Replace only the corrected part. For a corrected number or ID, give only its final value, never 'Y, not X'. For a change from A to B corrected to C, write A to C. Keep the object, recipient and time limits even when cancelling an action.
             Follow the requested language, tone, exclusions and layout. For one sentence, join clauses with commas and use only one final punctuation mark. Do not add steps. Be concise. Never invent facts, reasons, commitments, approvals, dates, names, links, placeholders or signatures.
             """
         } else {
