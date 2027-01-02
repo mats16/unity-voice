@@ -15,8 +15,8 @@ struct Example {
     }
     func passes(_ output: String) -> Bool {
         let normalized = output.precomposedStringWithCompatibilityMapping.replacing(" ", with: "")
-        let body = normalized.drop(while: \.isWhitespace)
-        let phrases = normalized.replacing("は、", with: "は").replacing("が、", with: "が")
+        let body = normalized.trimmingCharacters(in: .whitespacesAndNewlines)
+        let phrases = body.replacing("は、", with: "は").replacing("が、", with: "が")
         guard !body.hasPrefix("入力:"), !body.hasPrefix("出力:"), matches(phrases) else { return false }
         if required.contains("\n") && Set(normalized.split(separator: "\n").filter {
             $0.contains("牛乳") || $0.contains("卵") || $0.contains("食パン")
@@ -65,11 +65,11 @@ let expandedValidation = validation + validationPairs.flatMap { topic, first, se
             let change = "\(first)から\(second)に"
             if clause.hasPrefix(subject + change) {
                 let ending = clause.dropFirst(subject.count + change.count)
-                return ending.wholeMatch(of: /変更するのは承認後(?:です|だ)?[。.]?\s*/) != nil
-                    || ending.wholeMatch(of: /承認後に変更(?:します|する)[。.]?\s*/) != nil
+                return ending.wholeMatch(of: /変更するのは承認後(?:です|だ)?[。.]?/) != nil
+                    || ending.wholeMatch(of: /承認後に変更(?:します|する)[。.]?/) != nil
             }
             return ["承認後に" + subject + change, subject + "承認後に" + change].contains { prefix in
-                clause.hasPrefix(prefix) && clause.dropFirst(prefix.count).wholeMatch(of: /変更(?:します|する)[。.]?\s*/) != nil
+                clause.hasPrefix(prefix) && clause.dropFirst(prefix.count).wholeMatch(of: /変更(?:します|する)[。.]?/) != nil
             }
         },
         Example("\(topic)は\(first)か\(second)のどちらですか", [topic, first, second, "どちらですか"]),

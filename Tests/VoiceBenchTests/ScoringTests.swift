@@ -17,6 +17,7 @@ import Testing
         try #require(examples.count == answers.count)
         for (example, answer) in zip(examples, answers) {
             #expect(example.passes(answer), "\(example.input)")
+            #expect(example.passes("\n" + answer))
             #expect(!example.passes(answer.replacing(topic, with: "")))
             let mutations = [("PR-", "XPR-"), ("021", "0210"), ("012", "0123"),
                              (".yml", ".yml.bak"), ("prod.yml", ".prod.yml"), ("dev.yml", "../dev.yml"),
@@ -35,6 +36,8 @@ import Testing
                         "承認後に、\(topic)を\(first)から\(second)に変更します。",
                         "\(topic)を\(first)から\(second)に承認後に変更します。"] {
             #expect(examples[2].passes(rewrite))
+            #expect(examples[2].passes("\t\r\n" + rewrite + "\n\t"))
+            #expect(!examples[2].passes("\n" + rewrite.replacing("変更します", with: "変更しません") + "\n"))
             #expect(!examples[2].passes(rewrite.replacing("変更します", with: "変更しません")))
             #expect(!examples[2].passes(rewrite.replacing("承認後に", with: "承認後ではなく承認前に")))
             #expect(!examples[2].passes(rewrite.replacing("\(first)から\(second)", with: "\(second)から\(first)")))
