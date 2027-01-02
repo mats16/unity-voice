@@ -105,13 +105,32 @@ let transfer = [
     Example("出発は6時です。到着は8時です。", ["出発は6時です。到着は8時です。"])
 ]
 
+let fresh = [
+    Example("さっきの障害の件なんですけど ええと 原因はまだ分かっていません 分かり次第こちらから折り返します", ["障害","原因","まだ","分かっていません","分かり次第","折り返し"]),
+    Example("秋の展示会については ポスターは刷り直さなくていいです 受付の地図だけ差し替えをお願いします", ["秋","展示会","ポスター","刷り直さなくて","受付","地図","だけ","差し替え"]),
+    Example("中野さんの分は税込みで4200円 橋本さんの分は税抜きで4200円です 領収書は別々にしてください", ["中野","税込","4200","橋本","税抜","領収書","別々"]),
+    Example("はい はい 聞こえてますよ ちょっと音が小さいかな", ["聞こえてます","ちょっと","音","小さい","かな"]),
+    Example("設計書の最後に 注意 本番では使用禁止 と太字で書いておいて", ["設計書","最後","注意","本番","使用禁止","太字","書いて"]),
+    Example("今回の差分はプラスじゃなくてマイナス0.8パーセントです 前年同期比でね", ["差分","マイナス0.8","前年同期比"], ["プラス"]),
+    Example("前半は私が話します 質疑応答は長谷川さんに任せてもいいですか それと録画の許可は取れていますか", ["前半","私","質疑応答","長谷川","いいですか","録画","許可","取れていますか"]),
+    Example("添付ファイルの名前は draft_v2.pdf です パスワードは別のメールでお知らせします", ["draft_v2.pdf","パスワード","別","メール","お知らせ"]),
+    Example("今夜中にお願いできますか あ もちろん無理なら来週でも全然大丈夫です", ["今夜中","お願い","無理なら","来週","全然","大丈夫"]),
+    Example("行きは飛行機 帰りは電車で あ 逆です 行きが電車で帰りが飛行機です", ["行き","電車","帰り","飛行機"], ["行きは飛行機","帰りは電車","逆です"]),
+    Example("テストが通ってもマージはしないこと レビューが終わるまでは待ってください", ["テスト","通っても","マージ","しない","レビュー","終わるまで","待って"]),
+    Example("それぞれの部門で必要なライセンス数を教えてくださいって英語でどう言えばいい", ["部門","ライセンス","教えてください","英語","どう言えば"], ["How many","Please let"]),
+    Example("そうそう そのまま そのまま動かさないで 今撮るね", ["そのまま","動かさない","今","撮るね"]),
+    Example("だいたい2週間 もう少し正確に言うと営業日で9日ぐらいかかります", ["2週間","営業日","9日","ぐらい"]),
+    Example("お疲れさまです 経費の件 すみませんが振込先だけもう一度確認させていただけないでしょうか", ["経費","すみません","振込先","だけ","もう一度","確認","いただけないでしょうか"]),
+    Example("参加できる人は丸を 欠席の人はバツを 未定なら空欄のままにしてください", ["参加","丸","欠席","バツ","未定","空欄","まま"])
+]
+
 @main struct Bench {
     static func main() async throws {
         let args = CommandLine.arguments
         if args.count == 3, args[1] == "--score" {
             for line in try String(contentsOfFile: args[2], encoding: .utf8).split(separator: "\n") {
                 guard var row = try JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
-                      let example = (baseline + validation + challenge + repairs + holdout + transfer).first(where: { $0.input == row["input"] as? String }) else {
+                      let example = (baseline + validation + challenge + repairs + holdout + transfer + fresh).first(where: { $0.input == row["input"] as? String }) else {
                     throw VoiceError("評価対象にない入力です。")
                 }
                 if let text = row["text"] as? String { row["pass"] = example.passes(text) }
@@ -120,10 +139,10 @@ let transfer = [
             return
         }
         guard args.count > 4, args[1] == "--profile", let rounds = Int(args[3]), rounds >= 0 else {
-            throw VoiceError("VoiceBench --profile NAME ROUNDS [--validation|--challenge|--common|--repairs|--holdout|--transfer] system.ai.model:effort:en:both ...")
+            throw VoiceError("VoiceBench --profile NAME ROUNDS [--validation|--challenge|--common|--repairs|--holdout|--transfer|--fresh] system.ai.model:effort:en:both ...")
         }
         let suites = ["--validation": validation, "--challenge": challenge, "--common": baseline + validation,
-                      "--repairs": repairs, "--holdout": holdout, "--transfer": transfer]
+                      "--repairs": repairs, "--holdout": holdout, "--transfer": transfer, "--fresh": fresh]
         let suite = suites[args[4]]
         let cases = suite ?? baseline
         let candidates = try args.dropFirst(suite == nil ? 4 : 5).map { arg in
