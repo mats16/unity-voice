@@ -8,15 +8,12 @@ if [[ $# -gt 1 || ( $# == 1 && $1 != --release ) ]]; then
     echo "Usage: $0 [--release]" >&2
     exit 1
 fi
-previous="$app"
-if [[ ! -d "$previous" ]]; then previous="$PWD/Unity Voice.app"; fi
-if [[ ! -d "$previous" ]]; then previous="$PWD/univo.app"; fi
-if [[ $# == 0 && -d "$previous" && -z "$identity" ]]; then
+if [[ $# == 0 && -d "$app" && -z "$identity" ]]; then
     # Never silently replace a certificate-signed app with an ad-hoc build.
-    signature=$(codesign -dvv "$previous" 2>&1)
+    signature=$(codesign -dvv "$app" 2>&1)
     if ! grep -q '^Signature=adhoc$' <<<"$signature"; then
         identity=$(sed -n '/^Authority=/{s/^Authority=//;p;q;}' <<<"$signature")
-        requirement=$(codesign -dr- "$previous" 2>&1 | sed -n 's/^designated => //p')
+        requirement=$(codesign -dr- "$app" 2>&1 | sed -n 's/^designated => //p')
         if [[ -z "$identity" || -z "$requirement" ]]; then
             echo "既存の署名を確認できません。CODE_SIGN_IDENTITY を指定してください。" >&2
             exit 1
