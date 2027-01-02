@@ -59,6 +59,6 @@ Gemini 3.7 / 3.8 Flash は12月31日までの半額を適用し、2027年1月1�
 
 ## 再現
 
-リポジトリ直下で `python3 scripts/effort_report.py` を実行すると、保存済みの JSONL から CSV を再生成し、表を標準出力に表示する。推論は発生しない。
+`apps/macos` で `python3 scripts/effort_report.py` を実行すると、保存済みの JSONL から CSV を再生成し、表を標準出力に表示する。推論は発生しない。
 
 再測定は `python3 scripts/effort_bench.py --profile YOUR-PROFILE` で実行する。800件の推論料金が発生する。結果は表示された作業ディレクトリの `effort-cost.jsonl` に保存される。単価と対応設定は測定日現在の値を使用している。

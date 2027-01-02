@@ -11,6 +11,7 @@ from pathlib import Path
 
 REPO = "mats16/unity-voice"
 BASE = f"https://github.com/{REPO}/releases"
+INFO_PLIST = "apps/macos/Info.plist"
 NS = "{http://www.andymatuschak.org/xml-namespaces/sparkle}"
 
 
@@ -26,6 +27,16 @@ def require(condition, message):
 def release_base(tag):
     # The signed v1.1.0 feed predates the repository rename.
     return "https://github.com/mats16/univo/releases" if tag == "v1.1.0" else BASE
+
+
+def release_info(tag):
+    tree = json.loads(output("gh", "api", f"repos/{REPO}/git/trees/{tag}?recursive=1"))
+    require(not tree["truncated"], f"Incomplete file list for {tag}")
+    entries = {entry["path"]: entry["sha"] for entry in tree["tree"]}
+    path = INFO_PLIST if INFO_PLIST in entries else "Info.plist"
+    require(path in entries, f"Missing Info.plist in {tag}")
+    raw = output("gh", "api", f"repos/{REPO}/git/blobs/{entries[path]}", "-H", "Accept: application/vnd.github.raw+json")
+    return plistlib.loads(raw.encode())
 
 
 def verify_app(root, info):
@@ -75,7 +86,10 @@ def main():
     mode.add_argument("--verify-live", action="store_true")
     args = parser.parse_args()
     directory = args.directory
-    info = plistlib.loads(Path("Info.plist").read_bytes())
+    info_path = Path(INFO_PLIST)
+    if args.verify_live and not info_path.exists():
+        info_path = Path("Info.plist")
+    info = plistlib.loads(info_path.read_bytes())
     version = info["CFBundleShortVersionString"]
     tag = f"v{version}"
     head = output("git", "rev-parse", "HEAD")
@@ -96,9 +110,7 @@ def main():
             require(all(r["tag_name"] != tag for r in releases), "Release or draft exists")
             if any(not r["draft"] and not r["prerelease"] for r in releases):
                 latest = output("gh", "api", f"repos/{REPO}/releases/latest", "--jq", ".tag_name")
-                previous = output("gh", "api", f"repos/{REPO}/contents/Info.plist?ref={latest}",
-                                  "-H", "Accept: application/vnd.github.raw+json")
-                previous = plistlib.loads(previous.encode())
+                previous = release_info(latest)
                 require(previous["SUFeedURL"] == f"{release_base(latest)}/latest/download/appcast.xml",
                         f"Unexpected update feed in {latest}")
                 for key in ("CFBundleIdentifier", "SUPublicEDKey"):
