@@ -27,6 +27,10 @@ import Testing
             }
         }
         #expect(!examples[0].passes("\(topic)は\(first)ではなく\(second)でお願いします。"))
+        #expect(examples[2].passes("\(topic)を\(first)から\(second)に変更するのは、承認後です。"))
+        for ending in ["ではありません", "じゃない", "ではなく承認前です", "ですか？"] {
+            #expect(!examples[2].passes("\(topic)を\(first)から\(second)に変更するのは承認後\(ending)。"))
+        }
         #expect(!examples[4].passes("\(topic)は\(first)です。別件は\(second)のままです。"))
         #expect(!examples[7].passes("\(topic)は\(first)です。"))
     }

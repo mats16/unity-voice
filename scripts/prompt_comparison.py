@@ -28,6 +28,9 @@ with (results / 'prompt-retuned.jsonl').open() as source:
 assert len(previous) == len(retuned)
 for index, (prior, pair) in enumerate(zip(previous, retuned)):
     assert pair['index'] == index
+    for study in (prior, pair):
+        for version in ('old', 'new'):
+            assert isinstance(study[version]['pass'], bool), (index, version)
     for key in ('index', 'suite', 'scenario', 'group', 'locale', 'target', 'words', 'facts', 'model', 'effort', 'judge'):
         assert pair.get(key) == prior.get(key), (pair['index'], key)
     assert pair['first'] != prior['first']
@@ -101,7 +104,7 @@ for suite, count in [('dictation', 480), ('translation', 660), ('composition', 4
             assert pair['old']['pass'] == pair['new']['pass']
         for version in ('old', 'new'):
             item = pair[version]
-            assert item['text'].strip() and isinstance(item['pass'], bool)
+            assert item['text'].strip()
             assert 0 <= item['cachedTokens'] <= item['inputTokens'] < item['totalTokens']
     report(suite, pairs)
     if suite == 'composition':

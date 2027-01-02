@@ -59,7 +59,9 @@ let expandedValidation = validation + validationPairs.flatMap { topic, first, se
     let examples = [
         Example("\(topic)は\(first) いや \(second)でお願いします", [topic, second, "お願い"], [first, "いや"]),
         Example("\(topic)は\(first) あ 違う \(second) ごめん やっぱり\(first)です", [topic, first], [second, "違う", "ごめん", "やっぱり"]),
-        Example("\(topic)を\(first)から\(second)に変更するのは承認後です", [topic, "\(first)から\(second)", "変更", "承認後"]),
+        Example("\(topic)を\(first)から\(second)に変更するのは承認後です", [topic, "\(first)から\(second)"]) {
+            $0.contains(/変更するのは承認後(?:です|だ)?[。.]?\s*$/)
+        },
         Example("\(topic)は\(first)か\(second)のどちらですか", [topic, first, second, "どちらですか"]),
         Example("\(topic)は\(first) じゃなくて\(second)です 別件は\(first)のままです", [topic, second, "別件", first, "まま"], ["じゃなくて"]) {
             $0.contains("\(topic)は\(second)") && $0.contains("別件は\(first)") && !$0.contains("\(topic)は\(first)")
