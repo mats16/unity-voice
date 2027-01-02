@@ -1,5 +1,13 @@
 # 日本語音声入力の整文比較
 
+[Slack 実機の返信欄と公開画像による整文検証](slack-window.md)
+
+[Slack スレッドの返信で分類・候補語・OCR・画像を比較](thread-context.md)
+
+[入力欄ごとの整文指示と Markdown の再検証](scene-writing.md)
+
+[画面からメール・チャット・文書を判定した整文比較](scene.md)
+
 [GLM 5.3 Flash の日本語整文と GPT-6 Luna の比較](glm.md)では、同じ68文を各設定で5回ずつ測定した。
 
 従来の英語プレーンテキスト指示を使った [8モデル・25設定の合格数、速度、費用](effort-cost.md)（[CSV](effort-cost.csv)）。

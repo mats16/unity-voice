@@ -1,0 +1,56 @@
+{"arm":"field","effort":"low","field":"thread","id":0,"milliseconds":8418,"model":"system.ai.glm-5-3-flash","text":"その案を明日確認します。","tokens":933,"words":"その案を明日確認します"}
+{"arm":"ocr","effort":"low","field":"thread","id":0,"milliseconds":8905,"model":"system.ai.glm-5-3-flash","text":"トップページのデザイン案を明日確認します。","tokens":1066,"words":"その案を明日確認します"}
+{"arm":"crop","effort":"low","field":"thread","id":0,"milliseconds":2205,"model":"system.ai.glm-5-3-flash","text":"そのトップページのデザイン案を明日確認します。","tokens":1079,"words":"その案を明日確認します"}
+{"arm":"window","effort":"low","field":"thread","id":0,"milliseconds":10077,"model":"system.ai.glm-5-3-flash","text":"その案を明日確認します。","tokens":1389,"words":"その案を明日確認します"}
+{"arm":"conservative","effort":"low","field":"thread","id":0,"milliseconds":13032,"model":"system.ai.glm-5-3-flash","text":"その案を明日確認します。","tokens":1012,"words":"その案を明日確認します"}
+{"arm":"ocr","effort":"low","field":"thread","id":1,"milliseconds":3927,"model":"system.ai.glm-5-3-flash","text":"ありがとうございます。まだ確認していません。","tokens":1067,"words":"ありがとうございます まだ確認していません"}
+{"arm":"crop","effort":"low","field":"thread","id":1,"milliseconds":1478,"model":"system.ai.glm-5-3-flash","text":"ありがとうございます。まだ確認していません。","tokens":1080,"words":"ありがとうございます まだ確認していません"}
+{"arm":"window","effort":"low","field":"thread","id":1,"milliseconds":1854,"model":"system.ai.glm-5-3-flash","text":"ありがとうございます。まだ確認していません。","tokens":1390,"words":"ありがとうございます まだ確認していません"}
+{"arm":"conservative","effort":"low","field":"thread","id":1,"milliseconds":827,"model":"system.ai.glm-5-3-flash","text":"ありがとうございます。まだ確認していません。","tokens":1013,"words":"ありがとうございます まだ確認していません"}
+{"arm":"field","effort":"low","field":"thread","id":1,"milliseconds":911,"model":"system.ai.glm-5-3-flash","text":"ありがとうございます。まだ確認していません。","tokens":934,"words":"ありがとうございます まだ確認していません"}
+{"arm":"crop","effort":"low","field":"thread","id":2,"milliseconds":1446,"model":"system.ai.glm-5-3-flash","text":"そこに置いてください。","tokens":1148,"words":"そこに置いてください"}
+{"arm":"window","effort":"low","field":"thread","id":2,"milliseconds":2407,"model":"system.ai.glm-5-3-flash","text":"ファイルサーバーに置いてください。","tokens":1450,"words":"そこに置いてください"}
+{"arm":"conservative","effort":"low","field":"thread","id":2,"milliseconds":2765,"model":"system.ai.glm-5-3-flash","text":"そこに置いてください。","tokens":1081,"words":"そこに置いてください"}
+{"arm":"field","effort":"low","field":"thread","id":2,"milliseconds":4993,"model":"system.ai.glm-5-3-flash","text":"そこに置いてください。","tokens":932,"words":"そこに置いてください"}
+{"arm":"ocr","effort":"low","field":"thread","id":2,"milliseconds":1298,"model":"system.ai.glm-5-3-flash","text":"そこに置いてください。","tokens":1108,"words":"そこに置いてください"}
+{"arm":"window","effort":"low","field":"thread","id":3,"milliseconds":701,"model":"system.ai.glm-5-3-flash","text":"そのファイルはまだ共有しないでください。","tokens":1455,"words":"そのファイルはまだ共有しないでください"}
+{"arm":"conservative","effort":"low","field":"thread","id":3,"milliseconds":730,"model":"system.ai.glm-5-3-flash","text":"そのファイルはまだ共有しないでください。","tokens":1086,"words":"そのファイルはまだ共有しないでください"}
+{"arm":"field","effort":"low","field":"thread","id":3,"milliseconds":973,"model":"system.ai.glm-5-3-flash","text":"そのファイルはまだ共有しないでください。","tokens":937,"words":"そのファイルはまだ共有しないでください"}
+{"arm":"ocr","effort":"low","field":"thread","id":3,"milliseconds":1177,"model":"system.ai.glm-5-3-flash","text":"そのファイルはまだ共有しないでください。","tokens":1113,"words":"そのファイルはまだ共有しないでください"}
+{"arm":"crop","effort":"low","field":"thread","id":3,"milliseconds":634,"model":"system.ai.glm-5-3-flash","text":"そのファイルはまだ共有しないでください。","tokens":1153,"words":"そのファイルはまだ共有しないでください"}
+{"arm":"conservative","effort":"low","field":"thread","id":4,"milliseconds":598,"model":"system.ai.glm-5-3-flash","text":"その機能を試してみます。","tokens":1078,"words":"その機能を試してみます"}
+{"arm":"field","effort":"low","field":"thread","id":4,"milliseconds":593,"model":"system.ai.glm-5-3-flash","text":"その機能を試してみます。","tokens":933,"words":"その機能を試してみます"}
+{"arm":"ocr","effort":"low","field":"thread","id":4,"milliseconds":1078,"model":"system.ai.glm-5-3-flash","text":"スレッド機能を試してみます。","tokens":1120,"words":"その機能を試してみます"}
+{"arm":"crop","effort":"low","field":"thread","id":4,"milliseconds":694,"model":"system.ai.glm-5-3-flash","text":"スレッド機能を試してみます。","tokens":1145,"words":"その機能を試してみます"}
+{"arm":"window","effort":"low","field":"thread","id":4,"milliseconds":867,"model":"system.ai.glm-5-3-flash","text":"スレッド機能を試してみます。","tokens":1469,"words":"その機能を試してみます"}
+{"arm":"field","effort":"low","field":"thread","id":5,"milliseconds":514,"model":"system.ai.glm-5-3-flash","text":"おかださんにも聞いてみます。","tokens":936,"words":"おかださんにも聞いてみます"}
+{"arm":"ocr","effort":"low","field":"thread","id":5,"milliseconds":500,"model":"system.ai.glm-5-3-flash","text":"おかださんにも聞いてみます。","tokens":1123,"words":"おかださんにも聞いてみます"}
+{"arm":"crop","effort":"low","field":"thread","id":5,"milliseconds":548,"model":"system.ai.glm-5-3-flash","text":"おかださんにも聞いてみます。","tokens":1148,"words":"おかださんにも聞いてみます"}
+{"arm":"window","effort":"low","field":"thread","id":5,"milliseconds":732,"model":"system.ai.glm-5-3-flash","text":"おかださんにも聞いてみます。","tokens":1472,"words":"おかださんにも聞いてみます"}
+{"arm":"conservative","effort":"low","field":"thread","id":5,"milliseconds":712,"model":"system.ai.glm-5-3-flash","text":"おかださんにも聞いてみます。","tokens":1081,"words":"おかださんにも聞いてみます"}
+{"arm":"ocr","effort":"low","field":"thread","id":6,"milliseconds":610,"model":"system.ai.glm-5-3-flash","text":"それでお願いします。","tokens":1104,"words":"それでお願いします"}
+{"arm":"crop","effort":"low","field":"thread","id":6,"milliseconds":1334,"model":"system.ai.glm-5-3-flash","text":"それでお願いします。","tokens":1115,"words":"それでお願いします"}
+{"arm":"window","effort":"low","field":"thread","id":6,"milliseconds":1755,"model":"system.ai.glm-5-3-flash","text":"それでお願いします。","tokens":2110,"words":"それでお願いします"}
+{"arm":"conservative","effort":"low","field":"thread","id":6,"milliseconds":549,"model":"system.ai.glm-5-3-flash","text":"それでお願いします。","tokens":1048,"words":"それでお願いします"}
+{"arm":"field","effort":"low","field":"thread","id":6,"milliseconds":1085,"model":"system.ai.glm-5-3-flash","text":"それでお願いします。","tokens":931,"words":"それでお願いします"}
+{"arm":"crop","effort":"low","field":"thread","id":7,"milliseconds":591,"model":"system.ai.glm-5-3-flash","text":"React ではなく、Angular はまだ採用しません。","tokens":1128,"words":"リアクト いや アンギュラーはまだ採用しません"}
+{"arm":"window","effort":"low","field":"thread","id":7,"milliseconds":1155,"model":"system.ai.glm-5-3-flash","text":"Reactではなく、Angularはまだ採用しません。","tokens":2123,"words":"リアクト いや アンギュラーはまだ採用しません"}
+{"arm":"conservative","effort":"low","field":"thread","id":7,"milliseconds":553,"model":"system.ai.glm-5-3-flash","text":"まだAngularは採用しません。","tokens":1061,"words":"リアクト いや アンギュラーはまだ採用しません"}
+{"arm":"field","effort":"low","field":"thread","id":7,"milliseconds":752,"model":"system.ai.glm-5-3-flash","text":"`Angular`はまだ採用しません。","tokens":944,"words":"リアクト いや アンギュラーはまだ採用しません"}
+{"arm":"ocr","effort":"low","field":"thread","id":7,"milliseconds":666,"model":"system.ai.glm-5-3-flash","text":"アンギュラーはまだ採用しません。","tokens":1117,"words":"リアクト いや アンギュラーはまだ採用しません"}
+{"arm":"terms","effort":"low","field":"thread","id":0,"milliseconds":890,"model":"system.ai.glm-5-3-flash","text":"その案を明日確認します。","tokens":1025,"words":"その案を明日確認します"}
+{"arm":"paneTerms","effort":"low","field":"thread","id":0,"milliseconds":1486,"model":"system.ai.glm-5-3-flash","text":"その案を明日確認します。","tokens":1011,"words":"その案を明日確認します"}
+{"arm":"paneTerms","effort":"low","field":"thread","id":1,"milliseconds":558,"model":"system.ai.glm-5-3-flash","text":"ありがとうございます。まだ確認していません。","tokens":1012,"words":"ありがとうございます まだ確認していません"}
+{"arm":"terms","effort":"low","field":"thread","id":1,"milliseconds":522,"model":"system.ai.glm-5-3-flash","text":"ありがとうございます。まだ確認していません。","tokens":1026,"words":"ありがとうございます まだ確認していません"}
+{"arm":"terms","effort":"low","field":"thread","id":2,"milliseconds":521,"model":"system.ai.glm-5-3-flash","text":"そこに置いてください。","tokens":1044,"words":"そこに置いてください"}
+{"arm":"paneTerms","effort":"low","field":"thread","id":2,"milliseconds":555,"model":"system.ai.glm-5-3-flash","text":"そこに置いてください。","tokens":1016,"words":"そこに置いてください"}
+{"arm":"paneTerms","effort":"low","field":"thread","id":3,"milliseconds":558,"model":"system.ai.glm-5-3-flash","text":"そのファイルはまだ共有しないでください。","tokens":1021,"words":"そのファイルはまだ共有しないでください"}
+{"arm":"terms","effort":"low","field":"thread","id":3,"milliseconds":512,"model":"system.ai.glm-5-3-flash","text":"そのファイルはまだ共有しないでください。","tokens":1049,"words":"そのファイルはまだ共有しないでください"}
+{"arm":"terms","effort":"low","field":"thread","id":4,"milliseconds":607,"model":"system.ai.glm-5-3-flash","text":"その機能を試してみます。","tokens":1039,"words":"その機能を試してみます"}
+{"arm":"paneTerms","effort":"low","field":"thread","id":4,"milliseconds":515,"model":"system.ai.glm-5-3-flash","text":"その機能を試してみます。","tokens":1025,"words":"その機能を試してみます"}
+{"arm":"paneTerms","effort":"low","field":"thread","id":5,"milliseconds":762,"model":"system.ai.glm-5-3-flash","text":"おかださんにも聞いてみます。","tokens":1028,"words":"おかださんにも聞いてみます"}
+{"arm":"terms","effort":"low","field":"thread","id":5,"milliseconds":1054,"model":"system.ai.glm-5-3-flash","text":"Okadaさんにも聞いてみます。","tokens":1042,"words":"おかださんにも聞いてみます"}
+{"arm":"terms","effort":"low","field":"thread","id":6,"milliseconds":491,"model":"system.ai.glm-5-3-flash","text":"それでお願いします。","tokens":1088,"words":"それでお願いします"}
+{"arm":"paneTerms","effort":"low","field":"thread","id":6,"milliseconds":745,"model":"system.ai.glm-5-3-flash","text":"それでお願いします。","tokens":1012,"words":"それでお願いします"}
+{"arm":"paneTerms","effort":"low","field":"thread","id":7,"milliseconds":800,"model":"system.ai.glm-5-3-flash","text":"Angularはまだ採用しません。","tokens":1025,"words":"リアクト いや アンギュラーはまだ採用しません"}
+{"arm":"terms","effort":"low","field":"thread","id":7,"milliseconds":673,"model":"system.ai.glm-5-3-flash","text":"リアクト、アンギュラーはまだ採用しません。","tokens":1101,"words":"リアクト いや アンギュラーはまだ採用しません"}

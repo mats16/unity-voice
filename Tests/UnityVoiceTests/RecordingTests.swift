@@ -86,3 +86,76 @@ extension AppPreferenceTests {
         }
     }
 }
+
+extension AppPreferenceTests {
+    @Test func compositionRetainsFormattingAndChecksTheOriginalThread() throws {
+        let item = HistoryItem.result(mode: .compose, raw: "丁寧に伝えて", output: "**Reed** はまだです。", field: .unknown)
+        #expect(item.text == "Reed はまだです。")
+        #expect(item.html?.contains("<strong>Reed</strong> はまだです。") == true)
+        let db = DatabricksProvider(workspace: Workspace(name: "test", host: "https://demo.cloud.databricks.com"),
+                                    model: "system.ai.test", effort: "low")
+        var run = RecordingRun(provider: db, formatter: TranscriptFormatter(), delivery: .external(nil), mode: .compose)
+        #expect(run.canDeliverToConversation)
+        run.requiresThread = true
+        #expect(!run.canDeliverToConversation)
+        run.screenTarget = .conversation(AXUIElementCreateApplication(getpid()), nil)
+        #expect(run.area == nil)
+        #expect(!run.canDeliverToConversation)
+    }
+
+    @Test func slackImageConsentIsSeparateAndBoundToTheDestination() throws {
+        _ = NSApplication.shared
+        let defaults = UserDefaults.standard
+        let saved = ["composeSlackImageConsent", "workspace", "provider", "model", "effort", "customDatabricks", "deepContext"]
+            .map { ($0, defaults.object(forKey: $0)) }
+        defer { for (key, value) in saved { defaults.set(value, forKey: key) } }
+        defaults.removeObject(forKey: "composeSlackImageConsent")
+        let app = UnityVoice.App()
+        let w = Workspace(name: "test", host: "https://demo.cloud.databricks.com?w=1")
+        app.provider = .databricks
+        app.cliState = .ready
+        app.databricksRoute = .account
+        app.connections = [(w, true)]
+        app.selectedWorkspace = w
+        app.customDatabricks = false
+        app.screenAllowed = true
+        app.deepContext = true
+        #expect(!app.sendSlackImages && app.approvedImageTarget == nil)
+        app.deepContext = false
+        app.sendSlackImages = true
+        #expect(app.approvedImageTarget != nil && !app.deepContext)
+        for mode in [Mode.dictate, .translate] {
+            let run = try #require(app.makeRecordingRun(mode))
+            #expect(run.mode == mode && run.imageTarget == nil && app.imageProvider(for: run) == nil)
+        }
+        #expect(UnityVoice.App().imageConsent == app.imageTarget)
+        app.screenAllowed = false
+        #expect(app.approvedImageTarget == nil)
+        app.screenAllowed = true
+        app.provider = .chatGPT
+        #expect(!app.sendSlackImages && app.approvedImageTarget == nil)
+        app.provider = .databricks
+        app.customDatabricks = true
+        app.databricksModel = "system.ai.other"
+        #expect(app.approvedImageTarget == nil)
+        app.customDatabricks = false
+        let other = Workspace(name: "test", host: "https://demo.cloud.databricks.com?w=2")
+        app.connections = [(other, true)]
+        app.selectedWorkspace = other
+        #expect(app.approvedImageTarget == nil)
+        app.sendSlackImages = false
+        #expect(UnityVoice.App().imageConsent == nil)
+    }
+
+    @Test func fieldFormattingDefaultsOnWithoutOverridingOptOut() {
+        let defaults = UserDefaults.standard
+        let key = "formatForField"
+        let saved = defaults.object(forKey: key)
+        defer { defaults.set(saved, forKey: key) }
+        defaults.removeObject(forKey: key)
+        let app = UnityVoice.App()
+        #expect(app.formatForField)
+        app.formatForField = false
+        #expect(!UnityVoice.App().formatForField)
+    }
+}

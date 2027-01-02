@@ -139,8 +139,9 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
     var configured: Bool { configuredProvider != nil }
     var privacyNote: String {
         let destination = configured ? provider.labels.service : "選択したサービス"
-        let data = deepContext ? "文字起こし、整文・翻訳の指示、入力先の画面から抽出した候補語" : "文字起こしと整文・翻訳の指示だけ"
-        return "音声はこの Mac で文字に変換します。\n\(data)を \(destination) に送ります。"
+        let data = deepContext ? "文字起こし、処理の指示、画面から抽出した候補語" : "文字起こしと処理の指示"
+        let image = sendSlackImages ? "Slack スレッドでの AI 作文では、対象の会話画像も Databricks に送ります。" : ""
+        return "音声はこの Mac で文字に変換します。\n\(data)を \(destination) に送ります。" + image
     }
     enum CLIState { case checking, missing, installing, ready }
     var cliState = CLIState.checking
@@ -197,8 +198,18 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
     var dictionary = UserDefaults.standard.dictionary(forKey: "dictionary") as? [String: String] ?? [:] {
         didSet { UserDefaults.standard.set(dictionary, forKey: "dictionary") }
     }
+    var formatForField = UserDefaults.standard.object(forKey: "formatForField") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(formatForField, forKey: "formatForField") }
+    }
     var deepContext = UserDefaults.standard.bool(forKey: "deepContext") {
         didSet { UserDefaults.standard.set(deepContext, forKey: "deepContext") }
+    }
+    var imageConsent = UserDefaults.standard.data(forKey: "composeSlackImageConsent").flatMap {
+        try? JSONDecoder().decode(SlackImageTarget.self, from: $0)
+    } {
+        didSet {
+            UserDefaults.standard.set(imageConsent.flatMap { try? JSONEncoder().encode($0) }, forKey: "composeSlackImageConsent")
+        }
     }
     var screenAllowed = false
     var trusted = AXIsProcessTrusted()
@@ -212,6 +223,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
     private var updateRelaunchPending = false
     private let start = NSMenuItem(title: "", action: #selector(dictate), keyEquivalent: "")
     private let translateItem = NSMenuItem(title: "", action: #selector(translate), keyEquivalent: "")
+    let draftItem = NSMenuItem(title: "", action: #selector(compose), keyEquivalent: "")
     private let discard = NSMenuItem(title: "キャンセル", action: #selector(cancel), keyEquivalent: "")
     private let copy = NSMenuItem(title: "直前の結果をコピー", action: #selector(copyLatest), keyEquivalent: "")
     private let checkUpdates = NSMenuItem(title: "アップデートを確認…", action: #selector(checkForUpdates), keyEquivalent: "")
@@ -256,7 +268,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        screenAllowed = deepContext && CGPreflightScreenCaptureAccess()
+        screenAllowed = CGPreflightScreenCaptureAccess()
         let edit = NSMenu(title: "編集")
         for (title, action, key) in [("カット", #selector(NSText.cut(_:)), "x"),
                                      ("コピー", #selector(NSText.copy(_:)), "c"),
@@ -270,7 +282,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
         NSApp.mainMenu = main
         let menu = NSMenu()
         menu.autoenablesItems = false
-        for entry in [start, translateItem, discard, .separator(),
+        for entry in [start, translateItem, draftItem, discard, .separator(),
                       NSMenuItem(title: "ホームを開く", action: #selector(openHome), keyEquivalent: ""),
                       NSMenuItem(title: "履歴を表示", action: #selector(showResult), keyEquivalent: ""), copy, .separator(),
                       NSMenuItem(title: "設定…", action: #selector(openSettings), keyEquivalent: ","),
@@ -306,7 +318,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
 
     func applicationDidBecomeActive(_ notification: Notification) {
         history.prune()
-        screenAllowed = deepContext && CGPreflightScreenCaptureAccess()
+        screenAllowed = CGPreflightScreenCaptureAccess()
         microphone = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
         if !busy { configureShortcuts() }
         else { trusted = AXIsProcessTrusted() }
@@ -619,17 +631,20 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
         start.title = recording ? "録音を停止" : busy ? phase.status : "音声入力を開始"
         translateItem.title = "翻訳を開始"
         translateItem.isHidden = busy
-        for (mode, entry) in [(Mode.dictate, start), (.translate, translateItem)] {
+        draftItem.isHidden = busy || activeTour != nil
+        draftItem.title = approvedImageTarget == nil ? "AI 作文を開始" : "AI 作文を開始（Slack スレッドでは画像を送信）"
+        for (mode, entry) in [(Mode.dictate, start), (.translate, translateItem), (.compose, draftItem)] {
             entry.isEnabled = recording || canStartRecording(mode)
             if !busy && modifierState == .ready {
                 let label = shortcutStyle.keys(for: mode).joined(separator: " + ")
-                entry.title += "　\(label)"
+                if !label.isEmpty { entry.title += "　\(label)" }
             }
         }
         discard.isHidden = !phase.canCancel
         copy.isEnabled = history.latest != nil
         if busy {
-            hud.setContentSize(RecordingView.size(for: phase.target))
+            let size = RecordingView.size(for: phase.target, composing: phase.run?.mode == .compose)
+            hud.setContentSize(size)
             if let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main {
                 hud.setFrameOrigin(NSPoint(x: screen.visibleFrame.midX - hud.frame.width / 2, y: screen.visibleFrame.minY + 36))
             }
@@ -710,12 +725,20 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
 
     @objc func copyLatest() {
         history.prune()
-        if let latest = history.latest { copyText(latest.text) }
+        if let latest = history.latest { copyResult(latest) }
     }
-    func copyText(_ text: String) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
-        message = "コピーしました。"
+    func copyResult(_ item: HistoryItem) {
+        copyText(item.text, html: item.html)
+    }
+    func copyText(_ text: String, html: String? = nil) {
+        message = Self.copy(text, html: html, to: .general) ? "コピーしました。" : "コピーできませんでした。"
+    }
+    static func copy(_ text: String, html: String?, to board: NSPasteboard) -> Bool {
+        let item = NSPasteboardItem()
+        guard item.setString(text, forType: .string) else { return false }
+        if let html { item.setString(html, forType: .html) }
+        board.clearContents()
+        return board.writeObjects([item])
     }
     func menuNeedsUpdate(_ menu: NSMenu) {
         history.prune()
@@ -772,11 +795,12 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
 
     @objc func dictate() { toggleRecording(.dictate) }
     @objc func translate() { toggleRecording(.translate) }
+    @objc private func compose() { toggleRecording(.compose) }
 
     func hotKeyPressed(_ mode: Mode) {
         if tour == .keys {
             if mode == .dictate { shortcutVerified = true; message = "" }
-            else { message = "翻訳用のキーです。音声入力のキーを押してください。" }
+            else { message = "\(mode.title)用のキーです。音声入力のキーを押してください。" }
             return
         }
         toggleRecording(mode)
@@ -785,12 +809,22 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
     func makeRecordingRun(_ mode: Mode) -> RecordingRun? {
         guard let provider = configuredProvider else { return nil }
         let target = mode == .translate ? Locale(identifier: targetLanguage) : nil
-        let formatter = TranscriptFormatter(locale: Locale(identifier: language), target: target)
+        var formatter = TranscriptFormatter(locale: Locale(identifier: language), target: target)
         let delivery: RecordingRun.Delivery = activeTour == nil
             ? .external(Destination.capture()) : .practice(PracticeDestination(settings))
-        var run = RecordingRun(provider: provider, formatter: formatter, delivery: delivery, dictionary: dictionary)
-        if deepContext && screenAllowed, case let .external(target?) = delivery, target.selection.units.isEmpty {
-            run.context = ScreenContext()
+        var field = WritingField.unknown
+        if mode != .translate, formatForField || mode == .compose, case let .external(target?) = delivery {
+            field = target.writingField
+            if formatForField { formatter.field = field }
+        }
+        var run = RecordingRun(provider: provider, formatter: formatter, delivery: delivery, dictionary: dictionary,
+                               mode: mode, requiresThread: mode == .compose && field == .thread)
+        if let target = run.destination, run.requiresThread || (deepContext && screenAllowed) {
+            run.screenTarget = target.screenTarget
+            if run.requiresThread, case .conversation = run.area { run.imageTarget = approvedImageTarget }
+            if deepContext && screenAllowed, run.area != nil, run.imageTarget == nil {
+                run.context = ScreenContext()
+            }
         }
         return run
     }
@@ -840,8 +874,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
                     try await Self.waitForMicrophone { clip.isRunning }
                 }
                 phase = .recording(run, clip, Date())
-                if case let .external(target?) = run.delivery {
-                    run.context?.start { await target.visibleLines() }
+                if let target = run.destination, let area = run.area {
+                    run.context?.start { await target.visibleLines(in: area) }
                 }
                 try await Task.sleep(for: .seconds(180))
                 stopRecording()
@@ -867,41 +901,57 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
                 try Task.checkCancellation()
                 let words = try await recognize(clip, locale: run.formatter.locale)
                 try Task.checkCancellation()
-                phase = .formatting(run)
-                let result: FormattingResult
-                let spellings = run.context?.finish() ?? []
-                do { result = try await run.formatter.format(words, using: run.provider, spellings: spellings) }
-                catch {
-                    guard !Task.isCancelled else { return }
-                    await deliver(run, words: words, output: nil)
-                    throw error
-                }
-                try Task.checkCancellation()
-                phase = .inserting(run)
-                let text = Spelling(dictionary: run.dictionary).apply(to: result.text)
-                await deliver(run, words: words, output: text)
-                try Task.checkCancellation()
-                phase = .idle
+                try await finishRecording(run, words: words)
             } catch { if !Task.isCancelled { fail(error) } }
         }
     }
 
+    func finishRecording(_ run: RecordingRun, words: String) async throws {
+        phase = .formatting(run)
+        let candidates = run.context?.finish() ?? []
+        let spellings = !candidates.isEmpty && deepContext && run.areaIsCurrent ? candidates : []
+        let result: FormattingResult
+        do {
+            if run.mode != .compose {
+                result = try await run.formatter.format(words, using: run.provider, spellings: spellings)
+            } else if let provider = imageProvider(for: run), let area = run.area,
+                      let png = await run.destination?.threadPNG(in: area) {
+                result = try await provider.slackReply(words: words, threadPNG: png, fallbackField: run.formatter.field) {
+                    CGPreflightScreenCaptureAccess() && self.imageProvider(for: run) != nil
+                }
+            } else {
+                try Task.checkCancellation()
+                result = try await run.provider.complete(.composition(words, field: run.formatter.field, spellings: spellings))
+            }
+        } catch {
+            guard !Task.isCancelled else { return }
+            await deliver(run, words: words, output: nil)
+            throw error
+        }
+        try Task.checkCancellation()
+        phase = .inserting(run)
+        await deliver(run, words: words, output: result.text)
+        try Task.checkCancellation()
+        phase = .idle
+    }
+
     func deliver(_ run: RecordingRun, words: String, output: String?) async {
+        let spelling = Spelling(dictionary: run.dictionary)
         switch run.delivery {
         case let .practice(target):
             history.record(nil, needsCopy: false)
             guard let output else { return }
-            if target?.insert(output) != true {
+            if target?.insert(spelling.apply(to: output)) != true {
                 message = "入力先が変わったため、練習欄に入力しませんでした。"
             }
         case let .external(target):
-            let item = HistoryItem(mode: run.mode, raw: words, output: output)
-            guard let output else {
+            let item = HistoryItem.result(mode: run.mode, raw: words, output: output, field: run.formatter.field, spelling: spelling)
+            guard let output = item.output else {
                 history.record(item, needsCopy: true)
                 selectPane(.history)
                 return
             }
-            let insertion = await target?.insert(output) ?? .unavailable
+            let insertion = run.canDeliverToConversation ? await target?.insert(output) ?? .unavailable : .unavailable
             history.record(item, needsCopy: insertion != .inserted)
             guard !Task.isCancelled else { return }
             if insertion == .inserted {
@@ -924,7 +974,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
     private func fail(_ error: Error) {
         phase.run?.context?.cancel()
         if case .formatting(let run) = phase {
-            let operation = run.mode == .translate ? "翻訳" : "整文"
+            let operation = run.mode.operation
             switch run.delivery {
             case .practice: message = "\(operation)に失敗しました。もう一度試してください。"
             case .external: message = "\(operation)に失敗しました。原文をコピーできます。"

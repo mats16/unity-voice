@@ -155,7 +155,8 @@ public enum DatabricksCLI {
         try files.linkItem(at: binary, to: directory.appending(path: "databricks"))
     }
 
-    static func run(_ arguments: [String], body: Data? = nil, host: String? = nil, seconds: Double = 25) async throws -> Data {
+    static func run(_ arguments: [String], body: Data? = nil, host: String? = nil, seconds: Double = 25,
+                    beforeSend: () async throws -> Void = {}) async throws -> Data {
         let process = Process()
         guard let executable = executable else {
             throw VoiceError("Databricks CLI が見つかりません。設定画面でインストールしてください。")
@@ -173,6 +174,7 @@ public enum DatabricksCLI {
         process.standardInput = input
         let exited = DispatchSemaphore(value: 0)
         process.terminationHandler = { _ in exited.signal() }
+        try await beforeSend()
         try Task.checkCancellation()
         try process.run()
         DispatchQueue.global().asyncAfter(deadline: .now() + seconds) {

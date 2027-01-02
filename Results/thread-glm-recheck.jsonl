@@ -1,0 +1,20 @@
+{"arm":"window","effort":"low","field":"thread","id":4,"milliseconds":1954,"model":"system.ai.glm-5-3-flash","text":"リードの仕様書を共有します。","tokens":1914,"words":"リードの仕様書を共有します"}
+{"arm":"field","effort":"low","field":"thread","id":4,"milliseconds":498,"model":"system.ai.glm-5-3-flash","text":"リードの仕様書を共有します。","tokens":936,"words":"リードの仕様書を共有します"}
+{"arm":"terms","effort":"low","field":"thread","id":4,"milliseconds":769,"model":"system.ai.glm-5-3-flash","reference":["チャンネル","Slack","スレッド","Kai","Read","斉藤","Aya","サービス","Miki","Ren","Reed","メッセージ"],"text":"リードの仕様書を共有します。","tokens":1048,"words":"リードの仕様書を共有します"}
+{"arm":"ocr","effort":"low","field":"thread","id":4,"milliseconds":566,"model":"system.ai.glm-5-3-flash","reference":["スレッド＃開発","Aya 10:05","新しい検索サービスの件です。","1件の返信","Ren 10:10","Reed の仕様書はありますか？","「スレッドに返信する"],"text":"リードの仕様書を共有します。","tokens":1090,"words":"リードの仕様書を共有します"}
+{"arm":"crop","effort":"low","field":"thread","id":4,"milliseconds":696,"model":"system.ai.glm-5-3-flash","text":"リードの仕様書を共有します。","tokens":1477,"words":"リードの仕様書を共有します"}
+{"arm":"field","effort":"low","field":"thread","id":5,"milliseconds":459,"model":"system.ai.glm-5-3-flash","text":"さいとうさんに確認します。","tokens":933,"words":"さいとうさんに確認します"}
+{"arm":"terms","effort":"low","field":"thread","id":5,"milliseconds":795,"model":"system.ai.glm-5-3-flash","reference":["チャンネル","Slack","スレッド","Kai","Read","斉藤","Aya","Miki","Ren","齋藤","メッセージ"],"text":"斉藤さんに確認します。","tokens":1044,"words":"さいとうさんに確認します"}
+{"arm":"ocr","effort":"low","field":"thread","id":5,"milliseconds":531,"model":"system.ai.glm-5-3-flash","reference":["スレッド＃開発","Aya 10:05","担当者を教えてください。","1件の返信","Ren 10:10","齋さんが窓口です。","「スレッドに返言する"],"text":"さいとうさんに確認します。","tokens":1084,"words":"さいとうさんに確認します"}
+{"arm":"crop","effort":"low","field":"thread","id":5,"milliseconds":1476,"model":"system.ai.glm-5-3-flash","text":"斉藤さんに確認します。","tokens":1474,"words":"さいとうさんに確認します"}
+{"arm":"window","effort":"low","field":"thread","id":5,"milliseconds":1162,"model":"system.ai.glm-5-3-flash","text":"齋藤さんに確認します。","tokens":1911,"words":"さいとうさんに確認します"}
+{"arm":"window","effort":"low","field":"thread","id":4,"milliseconds":1507,"model":"system.ai.glm-5-3-flash","text":"`Reed` の仕様書を共有します。","tokens":1914,"words":"リードの仕様書を共有します"}
+{"arm":"field","effort":"low","field":"thread","id":4,"milliseconds":432,"model":"system.ai.glm-5-3-flash","text":"リードの仕様書を共有します。","tokens":936,"words":"リードの仕様書を共有します"}
+{"arm":"terms","effort":"low","field":"thread","id":4,"milliseconds":897,"model":"system.ai.glm-5-3-flash","reference":["チャンネル","Slack","スレッド","Kai","Read","斉藤","Aya","サービス","Miki","Ren","Reed","メッセージ"],"text":"Readの仕様書を共有します。","tokens":1048,"words":"リードの仕様書を共有します"}
+{"arm":"ocr","effort":"low","field":"thread","id":4,"milliseconds":1170,"model":"system.ai.glm-5-3-flash","reference":["スレッド＃開発","Aya 10:05","新しい検索サービスの件です。","1件の返信","Ren 10:10","Reed の仕様書はありますか？","「スレッドに返信する"],"text":"Reedの仕様書を共有します。","tokens":1090,"words":"リードの仕様書を共有します"}
+{"arm":"crop","effort":"low","field":"thread","id":4,"milliseconds":1257,"model":"system.ai.glm-5-3-flash","text":"リードの仕様書を共有します。","tokens":1477,"words":"リードの仕様書を共有します"}
+{"arm":"field","effort":"low","field":"thread","id":5,"milliseconds":522,"model":"system.ai.glm-5-3-flash","text":"さいとうさんに確認します。","tokens":933,"words":"さいとうさんに確認します"}
+{"arm":"terms","effort":"low","field":"thread","id":5,"milliseconds":839,"model":"system.ai.glm-5-3-flash","reference":["チャンネル","Slack","スレッド","Kai","Read","斉藤","Aya","Miki","Ren","齋藤","メッセージ"],"text":"斉藤さんに確認します。","tokens":1044,"words":"さいとうさんに確認します"}
+{"arm":"ocr","effort":"low","field":"thread","id":5,"milliseconds":825,"model":"system.ai.glm-5-3-flash","reference":["スレッド＃開発","Aya 10:05","担当者を教えてください。","1件の返信","Ren 10:10","齋さんが窓口です。","「スレッドに返言する"],"text":"齋さんに確認します。","tokens":1084,"words":"さいとうさんに確認します"}
+{"arm":"crop","effort":"low","field":"thread","id":5,"milliseconds":1038,"model":"system.ai.glm-5-3-flash","text":"斉藤さんに確認します。","tokens":1474,"words":"さいとうさんに確認します"}
+{"arm":"window","effort":"low","field":"thread","id":5,"milliseconds":3158,"model":"system.ai.glm-5-3-flash","text":"さいとうさんに確認します。","tokens":1911,"words":"さいとうさんに確認します"}

@@ -52,3 +52,43 @@ struct WindowTextTests {
     await Task.yield()
     #expect(context.finish().isEmpty)
 }
+
+@Test func slackContextExcludesOtherConversationsAndComposer() {
+    let pane = CGRect(x: 800, y: 80, width: 450, height: 720)
+    let list = CGRect(x: 800, y: 80, width: 450, height: 360)
+    let footer = CGRect(x: 810, y: 330, width: 430, height: 100)
+    let field = CGRect(x: 820, y: 340, width: 400, height: 40)
+    let area = Destination.conversation(pane: pane, list: list, footer: footer, input: field)
+    #expect(area == CGRect(x: 800, y: 80, width: 450, height: 250))
+    #expect(Destination.conversation(pane: pane, list: list, footer: footer, input: field.offsetBy(dx: -700, dy: 0)) == nil)
+    #expect(Destination.conversation(pane: pane, list: pane.union(.zero), footer: footer, input: field) == nil)
+    #expect(Destination.conversation(pane: pane, list: list, footer: footer, input: CGRect(x: 820, y: 340, width: 1, height: 2)) == nil)
+}
+
+@MainActor @Test func unknownWebOriginsNeverAuthorizeWholeWindowOCR() {
+    let web = Destination.Container.web(AXUIElementCreateApplication(getpid()))
+    typealias Scope = Destination.CaptureScope
+    #expect(Scope.resolve(bundle: nil, container: .unknown, url: nil) == nil)
+    #expect(Scope.resolve(bundle: nil, container: web, url: nil) == nil)
+    #expect(Scope.resolve(bundle: nil, container: web, url: URL(string: "about:blank")) == nil)
+    #expect(Scope.resolve(bundle: nil, container: web, url: URL(string: "https://team.slack.com")) == nil)
+    #expect(Scope.resolve(bundle: nil, container: web, url: URL(string: "https://APP.SLACK.COM/client")) == .conversation)
+    #expect(Scope.resolve(bundle: "com.tinyspeck.slackmacgap", container: web, url: nil) == .conversation)
+    #expect(Scope.resolve(bundle: nil, container: web, url: URL(string: "https://docs.google.com")) == .window)
+    #expect(Scope.resolve(bundle: nil, container: .window, url: nil) == .window)
+}
+
+@MainActor @Test func movingConversationKeepsIdentityButInvalidatesCapture() {
+    let list = AXUIElementCreateApplication(getpid())
+    let rect = CGRect(x: 4, y: 20, width: 500, height: 300)
+    let original = Destination.ScreenTarget.conversation(list, rect)
+    let moved = Destination.ScreenTarget.conversation(list, rect.offsetBy(dx: 20, dy: 60))
+    #expect(original.area != moved.area && original.sameConversation(as: moved))
+    let noCrop = Destination.ScreenTarget.conversation(list, nil)
+    #expect(noCrop.area == nil && noCrop.sameConversation(as: noCrop))
+    #expect(noCrop.sameConversation(as: original) && original.sameConversation(as: noCrop))
+    #expect(!noCrop.sameConversation(as: .conversation(AXUIElementCreateSystemWide(), nil)))
+    #expect(!original.sameConversation(as: .conversation(AXUIElementCreateSystemWide(), rect)))
+    #expect(!original.sameConversation(as: .window))
+    #expect(!original.sameConversation(as: nil))
+}

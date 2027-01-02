@@ -11,6 +11,7 @@ enum ShortcutStyle: String, CaseIterable {
     }
 
     func keys(for mode: Mode) -> [String] {
+        if mode == .compose { return self == .fn ? ["Fn", "Space"] : [] }
         if mode == .dictate { return [title] }
         return self == .capsLock ? ["⇧ Shift", title] : [title, "⇧ Shift"]
     }
@@ -23,9 +24,14 @@ struct ModifierTap {
     static let globe = 179
     private var held: Set<Int> = []
     private var pending: Mode?
+    private var consumingSpace = false
     private var capsLock: Bool?
 
-    mutating func handle(_ type: CGEventType, key: Int, flags: CGEventFlags, style: ShortcutStyle) -> Action {
+    mutating func handle(_ type: CGEventType, key: Int, flags: CGEventFlags, style: ShortcutStyle, repeating: Bool = false) -> Action {
+        if key == kVK_Space, consumingSpace {
+            if type == .keyUp { consumingSpace = false }
+            return .consume
+        }
         let shift = flags.contains(.maskShift)
         let other = !flags.intersection([.maskControl, .maskAlternate, .maskCommand]).isEmpty
         if style == .capsLock, key == kVK_CapsLock {
@@ -49,8 +55,12 @@ struct ModifierTap {
             defer { pending = nil }
             guard !other, let pending else { return .consume }
             return .trigger(shift ? .translate : pending)
+        case kVK_Space where type == .keyDown && !repeating && (pending == .dictate || pending == .compose) && !shift && !other:
+            consumingSpace = true
+            pending = .compose
+            return .consume
         case kVK_Shift, kVK_RightShift:
-            if shift, pending != nil { pending = .translate }
+            if shift, pending != nil { pending = pending == .compose ? nil : .translate }
         default:
             if type != .keyUp { pending = nil }
         }
@@ -121,10 +131,11 @@ final class ModifierKeys {
             return .pass
         }
         let key = Int(event.getIntegerValueField(.keyboardEventKeycode))
-        if type == .keyDown, event.getIntegerValueField(.keyboardEventAutorepeat) != 0 {
+        let repeating = type == .keyDown && event.getIntegerValueField(.keyboardEventAutorepeat) != 0
+        if repeating {
             if style == .fn && (key == kVK_Function || key == ModifierTap.globe) { return .consume }
             if style == .capsLock && key == kVK_CapsLock { return .consume }
         }
-        return tap.handle(type, key: key, flags: event.flags, style: style)
+        return tap.handle(type, key: key, flags: event.flags, style: style, repeating: repeating)
     }
 }

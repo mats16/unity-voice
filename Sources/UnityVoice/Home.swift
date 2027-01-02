@@ -4,26 +4,33 @@ struct HomeView: View {
     let app: App
     private let hovered = State(initialValue: false)
 
+    private func details(for mode: Mode) -> (icon: String, tint: Color, description: String) {
+        switch mode {
+        case .dictate: ("waveform", .blue, "話した内容を読みやすい文章に整えます。")
+        case .translate: ("translate", .teal, LanguagePicker.name(app.targetLanguage) + " に翻訳します。")
+        case .compose: ("pencil", .purple, "話した指示から文章を作り、そのまま入力します。")
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
             VStack(spacing: 0) {
                 ForEach(Mode.allCases, id: \.self) { mode in
-                    if mode == .translate { Divider() }
+                    if mode != .dictate { Divider() }
                     Button { app.presentPreferences(.general) } label: {
+                        let detail = details(for: mode)
                         HStack(spacing: 14) {
-                            Image(systemName: mode == .dictate ? "waveform" : "translate")
+                            Image(systemName: detail.icon)
                                 .font(.system(size: 20)).frame(width: 40, height: 40)
-                                .background((mode == .dictate ? Color.blue : Color.teal).opacity(0.11), in: Circle())
+                                .background(detail.tint.opacity(0.11), in: Circle())
                             VStack(alignment: .leading, spacing: 5) {
                                 Text(mode.title).font(.system(size: 15, weight: .semibold))
-                                Text(mode == .dictate ? "話した内容を読みやすい文章に整えます。" :
-                                        LanguagePicker.name(app.targetLanguage) + " に翻訳します。")
-                                    .foregroundStyle(.secondary)
+                                Text(detail.description).foregroundStyle(.secondary)
                             }
                             Spacer()
                             Keycaps(keys: app.shortcutStyle.keys(for: mode))
                             Image(systemName: "chevron.right").foregroundStyle(.tertiary)
-                        }.padding(.vertical, 18).contentShape(Rectangle())
+                        }.padding(.vertical, 12).contentShape(Rectangle())
                     }.buttonStyle(.plain)
                 }
             }
@@ -42,7 +49,7 @@ struct HomeView: View {
                           systemImage: "exclamationmark.circle")
                 }.buttonStyle(.link)
             } else {
-                Label("入力欄を選び、キーを一度押して話します。もう一度押すと入力できます。", systemImage: "keyboard")
+                Label("入力欄を選び、ショートカットを押してから話します。音声入力キーで録音を止めます。", systemImage: "keyboard")
                     .foregroundStyle(.secondary)
             }
             HStack(spacing: 14) {
@@ -69,12 +76,12 @@ struct HomeView: View {
                     if app.history.recovery?.id == item.id || app.history.unsaved.contains(item.id) { Text("未保存").font(.caption).foregroundStyle(.orange) }
                     Text(item.text).lineLimit(2).lineSpacing(4)
                     Spacer()
-                    CopyIcon(visible: hovered.wrappedValue) { app.copyText(item.text) }
+                    CopyIcon(visible: hovered.wrappedValue) { app.copyResult(item) }
                 }.contentShape(Rectangle()).onHover { hovered.wrappedValue = $0 }
             } else if app.history.retention == .off {
                 Text("履歴の保存はオフです。").foregroundStyle(.secondary)
             } else {
-                Text("音声入力や翻訳をすると、ここから結果をコピーできます。").foregroundStyle(.secondary)
+                Text("音声入力・翻訳・AI 作文の結果をここからコピーできます。").foregroundStyle(.secondary)
             }
         }.padding(.horizontal, 2)
     }
@@ -98,17 +105,26 @@ struct ContextSetting: View {
     @Bindable var app: App
 
     var body: some View {
-        SettingRow("ディープコンテキスト", "録音開始時に入力先のウィンドウを1回読み取り、候補語を \(app.provider.labels.service) に送ります。話していない人名や機密情報が含まれることがあります。画像はこの Mac で処理し、保存しません。") {
+        SettingRow("ディープコンテキスト", "入力先の画面から候補語だけを抽出し、\(app.provider.labels.service) に送ります。Slack では対象の会話に限定します。候補語に人名や機密情報が含まれることがあります。この設定で画像を送信することはありません。") {
             Toggle("ディープコンテキスト", isOn: $app.deepContext)
                 .labelsHidden().toggleStyle(.switch).disabled(app.busy)
                 .onChange(of: app.deepContext) { _, enabled in
                     if enabled { app.screenAllowed = CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess() }
                 }
         }
-        if app.deepContext && !app.trusted {
+        if let target = app.imageTarget {
+            SettingRow("Slack 返信案の画像送信", "Slack のスレッドで AI 作文を開始すると、返信欄の上に見える会話の画像を Databricks に送ります。投稿者名や機密情報も含まれます。音声入力と翻訳では送りません。\n送信先  \(target.workspace.host)\nモデル  \(target.model)") {
+                Toggle("Slack 返信案の画像送信", isOn: Binding(get: { app.sendSlackImages }, set: { enabled in
+                    app.sendSlackImages = enabled
+                    if enabled { app.screenAllowed = CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess() }
+                }))
+                .labelsHidden().toggleStyle(.switch).disabled(app.busy)
+            }
+        }
+        if (app.deepContext || app.sendSlackImages) && !app.trusted {
             Text("入力先を確認するには、下の「アクセシビリティ」を許可してください。").foregroundStyle(.secondary)
         }
-        if app.deepContext && !app.screenAllowed {
+        if (app.deepContext || app.sendSlackImages) && !app.screenAllowed {
             SettingRow("画面収録の許可が必要です", "システム設定で Unity Voice を許可し、必要に応じて開き直してください。許可するまでは通常の入力を使います。") {
                 Button("システム設定を開く") { app.openPrivacy("ScreenCapture") }
             }
@@ -165,7 +181,7 @@ struct HistoryView: View {
             let items = history.items.filter { filter.wrappedValue == nil || filter.wrappedValue == $0.mode }
             if items.isEmpty {
                 ContentUnavailableView("履歴はありません", systemImage: "clock.arrow.circlepath",
-                                       description: Text("音声入力や翻訳の結果をここからコピーできます。")).frame(height: 260)
+                                       description: Text("音声入力・翻訳・AI 作文の結果をここからコピーできます。")).frame(height: 260)
             } else {
                 let calendar = Calendar.current
                 let days = Dictionary(grouping: items) { calendar.startOfDay(for: $0.date) }
@@ -271,7 +287,7 @@ private struct HistoryRow: View {
                     if app.history.unsaved.contains(item.id) { Text("未保存").font(.caption).foregroundStyle(.orange) }
                     Text(item.text).font(.system(size: 14)).lineSpacing(3).textSelection(.enabled)
                     if item.output == nil {
-                        let note = item.mode == .translate ? "翻訳に失敗したため、原文を表示しています。" : "整文に失敗したため、原文を表示しています。"
+                        let note = item.mode.operation + "に失敗したため、原文を表示しています。"
                         Image(systemName: "info.circle").font(.system(size: 12))
                             .foregroundStyle(.secondary).help(note).accessibilityLabel(note)
                     }
@@ -283,10 +299,12 @@ private struct HistoryRow: View {
             }
             .padding(.vertical, 5).frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
             HStack(spacing: 6) {
-                CopyIcon(visible: hovered.wrappedValue || app.history.recovery?.id == item.id) { app.copyText(item.text) }
+                CopyIcon(visible: hovered.wrappedValue || app.history.recovery?.id == item.id) { app.copyResult(item) }
                 Menu("その他", systemImage: "ellipsis") {
                     if item.text != item.raw {
                         Button(showRaw.wrappedValue ? "原文を隠す" : "原文を表示") { showRaw.wrappedValue.toggle() }
+                    }
+                    if item.hasDistinctOriginal {
                         Button("原文をコピー") { app.copyText(item.raw) }
                     }
                     Button("削除", role: .destructive) {
