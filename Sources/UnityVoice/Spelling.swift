@@ -8,7 +8,16 @@ struct Spelling {
     }
 
     func apply(to text: String) -> String {
-        guard !dictionary.isEmpty else { return text }
+        var result = text
+        for edit in edits(in: text) {
+            result.replaceSubrange(edit.range, with: edit.word)
+        }
+        return result
+    }
+
+    // Apply from the end so earlier ranges still refer to the original text.
+    func edits(in text: String) -> [(range: Range<String.Index>, word: String)] {
+        guard !dictionary.isEmpty else { return [] }
         var edits: [(range: Range<String.Index>, word: String)] = []
         for (alias, word) in dictionary.sorted(by: {
             $0.key.count == $1.key.count ? $0.key < $1.key : $0.key.count > $1.key.count
@@ -24,11 +33,7 @@ struct Spelling {
                 start = range.upperBound
             }
         }
-        var result = text
-        for edit in edits.sorted(by: { $0.range.lowerBound > $1.range.lowerBound }) {
-            result.replaceSubrange(edit.range, with: edit.word)
-        }
-        return result
+        return edits.sorted { $0.range.lowerBound > $1.range.lowerBound }
     }
 }
 

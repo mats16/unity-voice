@@ -11,7 +11,8 @@ enum DatabricksHTTP {
     }()
 
     static func post(workspace: Workspace, body: Data, token: (String?) async throws -> String,
-                     session: URLSession = DatabricksHTTP.session) async throws -> Data {
+                     session: URLSession = DatabricksHTTP.session,
+                     beforeSend: () async throws -> Void = {}) async throws -> Data {
         let (host, id) = try Workspace.destination(workspace.host)
         let origin = "https://" + host
         guard let url = URL(string: origin + "/ai-gateway/mlflow/v1/responses") else {
@@ -27,6 +28,7 @@ enum DatabricksHTTP {
         while true {
             let bearer = try await cancellable { try await token(rejected) }
             request.setValue("Bearer " + bearer, forHTTPHeaderField: "Authorization")
+            try await beforeSend()
             let (data, response) = try await cancellable { try await session.data(for: request) }
             guard let http = response as? HTTPURLResponse else { throw VoiceError("Databricks に接続できません。") }
             if http.statusCode == 401 {

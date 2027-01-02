@@ -309,7 +309,7 @@ struct TourView: View {
                         Spacer()
                         ShortcutPicker(app: app, mode: mode)
                     }
-                    if mode == .dictate { Divider() }
+                    if mode != .compose { Divider() }
                 }
             }.padding(26).frame(width: 486)
                 .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 19))

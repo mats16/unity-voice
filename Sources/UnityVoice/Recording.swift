@@ -2,9 +2,17 @@ import Foundation
 import VoiceCore
 
 enum Mode: String, CaseIterable, Codable {
-    case dictate, translate
+    case dictate, translate, compose
 
-    var title: String { self == .dictate ? "音声入力" : "翻訳" }
+    var operation: String { self == .dictate ? "整文" : title }
+
+    var title: String {
+        switch self {
+        case .dictate: "音声入力"
+        case .translate: "翻訳"
+        case .compose: "AI 作文"
+        }
+    }
 }
 
 struct HistoryItem: Identifiable, Codable {
@@ -13,7 +21,18 @@ struct HistoryItem: Identifiable, Codable {
     let mode: Mode
     let raw: String
     let output: String?
+    var html: String?
     var text: String { output ?? raw }
+    var hasDistinctOriginal: Bool { text != raw || html != nil }
+
+    static func result(mode: Mode, raw: String, output: String?, field: WritingField,
+                       spelling: Spelling = Spelling(dictionary: [:])) -> Self {
+        guard mode == .compose || (mode == .dictate && field != .unknown), let output else {
+            return Self(mode: mode, raw: raw, output: output.map(spelling.apply))
+        }
+        let formatted = FormattedText(markdown: output, spelling: spelling)
+        return Self(mode: mode, raw: raw, output: formatted.plain, html: formatted.html)
+    }
 }
 
 struct RecordingRun {
@@ -24,7 +43,25 @@ struct RecordingRun {
     let delivery: Delivery
     var dictionary: [String: String] = [:]
     var context: ScreenContext?
-    var mode: Mode { formatter.target == nil ? .dictate : .translate }
+    var area: Destination.Area?
+    let mode: Mode
+    var imageTarget: SlackImageTarget?
+    var requiresThread = false
+    var destination: Destination? {
+        if case let .external(target) = delivery { return target }
+        return nil
+    }
+
+    @MainActor var areaIsCurrent: Bool {
+        guard let area, let destination, destination.screenArea == area else { return false }
+        return !requiresThread || destination.writingField == .thread
+    }
+
+    @MainActor var canDeliverToConversation: Bool {
+        guard let area, case .conversation = area else { return !requiresThread }
+        guard let destination, area.sameConversation(as: destination.screenArea) else { return false }
+        return !requiresThread || destination.writingField == .thread
+    }
 }
 
 enum RecordingPhase {
@@ -55,7 +92,7 @@ enum RecordingPhase {
         case .preparing: "マイクを準備中"
         case .recording: "録音中"
         case .recognizing: "文字起こし中"
-        case .formatting(let run): run.mode == .translate ? "翻訳中" : "整文中"
+        case .formatting(let run): run.mode == .compose ? "作文中" : run.mode == .translate ? "翻訳中" : "整文中"
         }
     }
 }

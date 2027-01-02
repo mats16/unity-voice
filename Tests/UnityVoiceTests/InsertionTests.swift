@@ -1,5 +1,6 @@
 import AppKit
 import Testing
+import VoiceCore
 @testable import UnityVoice
 
 @MainActor @Suite(.serialized, .enabled(if: ProcessInfo.processInfo.environment["VOICE_TEST_INSERTION"] == "1"))
@@ -25,8 +26,8 @@ struct InsertionTests {
         Issue.record("テスト用の入力欄を取得できませんでした")
     }
 
-    @Test(arguments: ["native", "web"])
-    func replaceSelection(_ kind: String) async throws {
+    @Test(arguments: ["native", "web"], [false, true])
+    func replaceSelection(_ kind: String, composing: Bool) async throws {
         try #require(AXIsProcessTrusted())
         let child = Process()
         child.executableURL = URL(fileURLWithPath: "/usr/bin/swift")
@@ -51,8 +52,19 @@ struct InsertionTests {
             if ProcessInfo.processInfo.environment["VOICE_TEST_WINDOW"] == "1" {
                 #expect(await target.visibleLines().isEmpty)
             }
-            let result = await target.insert("日本語🍎\n次の行")
-            try #require(result == .inserted)
+            if composing {
+                let voice = UnityVoice.App()
+                let run = RecordingRun(provider: DraftStub(), formatter: TranscriptFormatter(), delivery: .external(target), mode: .compose)
+                let board = NSPasteboard.general.changeCount
+                try await voice.finishRecording(run, words: "日本語で二行書いて")
+                #expect(NSPasteboard.general.changeCount == board)
+                try #require(!voice.busy)
+                #expect(voice.history.latest?.mode == .compose)
+                #expect(voice.history.latest?.html?.contains("<strong>日本語🍎</strong></div><div>次の行") == true)
+            } else {
+                let result = await target.insert("日本語🍎\n次の行")
+                try #require(result == .inserted)
+            }
             #expect(attribute(field, kAXValueAttribute) as? String == "a日本語🍎\n次の行d")
             let moved = await target.insert("重複")
             #expect(moved == .unavailable)
@@ -60,5 +72,13 @@ struct InsertionTests {
             return
         }
         Issue.record("入力欄を取得できませんでした")
+    }
+}
+
+private struct DraftStub: ModelProvider {
+    let model = "test"
+    func complete(_ input: FormattingInput) async throws -> FormattingResult {
+        #expect(input.transcript == "日本語で二行書いて")
+        return try FormattingResult(text: "**日本語🍎**\n次の行")
     }
 }

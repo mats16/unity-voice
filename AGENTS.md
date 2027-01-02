@@ -12,7 +12,7 @@ Unity Voice is a dictation and translation app for macOS 26+. Use Swift 6.2+ and
 ## Privacy and text insertion
 
 - Recognize speech on the Mac. Delete temporary audio files on completion or cancellation. Never send audio or selected text off the device.
-- Send the transcript and editing or translation instructions only to the user-selected endpoint. Only when the user enables Deep Context, include bounded spelling candidates from the verified input window. Never send or store the window image or its full text. If the profile points to a different endpoint, require the user to select it again. Do not store tokens in the app.
+- Send the transcript and editing or translation instructions only to the user-selected endpoint. Only when the user enables Deep Context, include bounded spelling candidates from the verified input window. Never send the full window or OCR transcript. The only image exception is an explicitly requested Slack thread draft with separate, default-off consent for the selected Databricks workspace and model. Send only the verified conversation crop above the reply editor, excluding the draft and other panes. If verification fails, omit the image. Do not persist images, include them in logs or send them to another provider. If the profile points to a different endpoint, require the user to select it again. Do not store tokens in the app.
 - Immediately before automatic insertion, verify that the app, input field, selection range, and selected text still match the start of recording. Never retry an unconfirmed insertion. Write to the clipboard only when the user explicitly chooses Copy.
 
 ## Verification

@@ -112,8 +112,10 @@ struct AppPreferenceTests {
         app.history.record(HistoryItem(mode: .translate, raw: "元の発話", output: "直前の翻訳"), needsCopy: false)
         app.provider = .databricks
         app.tour = .keys
+        app.hotKeyPressed(.compose)
+        #expect(!app.shortcutVerified && app.message.contains("AI 作文"))
         app.hotKeyPressed(.translate)
-        #expect(!app.shortcutVerified)
+        #expect(!app.shortcutVerified && app.message.contains("翻訳"))
         app.hotKeyPressed(.dictate)
         #expect(app.shortcutVerified)
         #expect(!app.busy)
@@ -130,6 +132,9 @@ struct AppPreferenceTests {
         window.contentView = editor
         window.makeFirstResponder(editor)
         app.settings = window
+        app.shortcutStyle = .capsLock
+        app.menuNeedsUpdate(NSMenu())
+        #expect(app.draftItem.isHidden)
         app.toggleRecording(.dictate)
         #expect(!app.busy && app.tour == .translation)
         app.cliState = .ready
@@ -158,6 +163,8 @@ struct AppPreferenceTests {
         await app.deliver(moved, words: "未翻訳", output: nil)
         #expect(editor.string == "前Hello world後")
         window.focused = false
+        app.menuNeedsUpdate(NSMenu())
+        #expect(!app.draftItem.isHidden && app.draftItem.isEnabled)
         let external = try #require(app.makeRecordingRun(.dictate))
         if case .practice = external.delivery { Issue.record("背面のツアーに入力しようとしています") }
         app.tour = .done
@@ -207,7 +214,7 @@ struct AppPreferenceTests {
         app.tour = .list
         app.practiceText = "メモ"
         let run = try #require(app.makeRecordingRun(.dictate))
-        let unavailable = RecordingRun(provider: run.provider, formatter: run.formatter, delivery: .external(nil))
+        let unavailable = RecordingRun(provider: run.provider, formatter: run.formatter, delivery: .external(nil), mode: run.mode)
         defer { app.settings.close() }
         for output in ["整文結果", nil] {
             await app.deliver(unavailable, words: "原文", output: output)
@@ -743,6 +750,14 @@ struct AppPreferenceTests {
         try await snapshot("home")
         app.presentPreferences(.general)
         try await snapshot("settings")
+        func settingsScrollView(_ node: NSView) -> NSScrollView? {
+            if let scroll = node as? NSScrollView, let content = scroll.documentView, content.bounds.height > scroll.bounds.height { return scroll }
+            return node.subviews.lazy.compactMap { settingsScrollView($0) }.first
+        }
+        let document = try #require(settingsScrollView(view)?.documentView)
+        document.scrollToVisible(NSRect(x: 0, y: document.bounds.maxY - 1, width: 1, height: 1))
+        try await snapshot("image-settings")
+        document.scrollToVisible(NSRect(x: 0, y: 0, width: 1, height: 1))
         app.microphoneID = "disconnected-test-input"
         try await snapshot("settings-microphone-missing")
         app.microphoneID = ""
@@ -775,7 +790,7 @@ struct AppPreferenceTests {
         try await Task.sleep(for: .milliseconds(450))
         let editor = try #require(window.attachedSheet)
         let run = try #require(app.makeRecordingRun(.dictate))
-        let unavailable = RecordingRun(provider: run.provider, formatter: run.formatter, delivery: .external(nil))
+        let unavailable = RecordingRun(provider: run.provider, formatter: run.formatter, delivery: .external(nil), mode: run.mode)
         await app.deliver(unavailable, words: "原文", output: nil)
         try await Task.sleep(for: .milliseconds(450))
         #expect(app.pane == .history && window.attachedSheet === editor && app.dictionaryDraft?.word == "編集中")

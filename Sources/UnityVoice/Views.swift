@@ -67,7 +67,7 @@ struct SettingsView: View {
         .alert("ChatGPT プランを使用します", isPresented: $app.confirmPlan) {
             Button("確認しました") { UserDefaults.standard.set(true, forKey: "chatGPTPlanConfirmed") }
         } message: {
-            Text("練習を含む整文と翻訳に、ChatGPT の利用枠またはクレジットを使います。利用上限は ChatGPT の設定で管理できます。")
+            Text("整文・翻訳・AI 作文には、練習を含めて ChatGPT の利用枠またはクレジットを使います。利用上限は ChatGPT の設定で管理できます。")
         }
         .task(id: app.modifierState) {
             while !Task.isCancelled && app.modifierState == .needsPermission {
@@ -226,6 +226,9 @@ struct SettingsView: View {
             SettingRow("翻訳", "Shift を押しながら音声入力キーを押します。") {
                 ShortcutPicker(app: app, mode: .translate)
             }
+            SettingRow("AI 作文", "書きたい内容を指示し、音声入力キーで止めると、作成した文章をそのまま入力します。") {
+                ShortcutPicker(app: app, mode: .compose)
+            }
         }
         section("音声と言語", "mic") {
             MicrophonePicker(selection: $app.microphoneID).disabled(app.busy)
@@ -237,6 +240,9 @@ struct SettingsView: View {
             }
         }
         section("入力の補助", "text.viewfinder") {
+            SettingRow("入力先に合わせて整文", "入力欄に合わせて段落や箇条書きを整えます。画面収録は不要です。") {
+                Toggle("入力先に合わせて整文", isOn: $app.formatForField).labelsHidden().toggleStyle(.switch).disabled(app.busy)
+            }
             ContextSetting(app: app)
         }
         section("アクセス許可", "hand.raised") { PermissionsView(app: app) }
@@ -493,6 +499,7 @@ struct Keycaps: View {
     let keys: [String]
     var active = false
     var body: some View {
+        if keys.isEmpty { Text("メニューバーから開始").font(.callout).foregroundStyle(.secondary) }
         ForEach(keys, id: \.self) { part in
             Text(part).font(.system(size: 12, weight: .medium)).fixedSize()
                 .padding(.horizontal, 7).frame(height: 25)
@@ -507,8 +514,8 @@ struct Keycaps: View {
 struct RecordingView: View {
     let app: App
 
-    static func size(for target: Locale?) -> CGSize {
-        CGSize(width: 284, height: target == nil ? 56 : 98)
+    static func size(for target: Locale?, composing: Bool = false) -> CGSize {
+        CGSize(width: 284, height: target == nil && !composing ? 56 : 98)
     }
 
     var body: some View {
@@ -537,7 +544,7 @@ struct RecordingView: View {
             }.accessibilityHidden(true)
             Text(String(format: "%d:%02d", seconds / 60, seconds % 60))
                 .font(.system(size: 13, weight: .medium, design: .rounded)).monospacedDigit().fixedSize()
-                .accessibilityLabel(target == nil ? "音声入力" : "翻訳")
+                .accessibilityLabel(app.phase.run?.mode.title ?? "音声入力")
                 .accessibilityValue("録音中、\(seconds / 60)分\(seconds % 60)秒")
             Spacer(minLength: 0)
             Button { app.stopRecording() } label: {
@@ -548,12 +555,18 @@ struct RecordingView: View {
     }
 
     private func bar(target: Locale?, @ViewBuilder content: () -> some View) -> some View {
-        let size = Self.size(for: target)
+        let composing = app.phase.run?.mode == .compose
+        let size = Self.size(for: target, composing: composing)
         return VStack(spacing: 7) {
-            if let target {
+            if target != nil || composing {
                 HStack(spacing: 8) {
-                    Label("翻訳先", systemImage: "globe").foregroundStyle(.white.opacity(0.76))
-                    Text(LanguagePicker.name(target.identifier)).fontWeight(.semibold)
+                    if let target {
+                        Label("翻訳先", systemImage: "globe").foregroundStyle(.white.opacity(0.76))
+                        Text(LanguagePicker.name(target.identifier)).fontWeight(.semibold)
+                    } else {
+                        Label("AI 作文", systemImage: "pencil")
+                        Text(app.phase.run?.imageTarget == nil ? "画像なし" : "確認できた会話画像を Databricks に送信")
+                    }
                 }
                 .font(.system(size: 13)).lineLimit(1).minimumScaleFactor(0.85)
                 .padding(.horizontal, 13).frame(height: 35)

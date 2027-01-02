@@ -47,6 +47,34 @@ import Testing
     await #expect(throws: CancellationError.self) { try await task.value }
 }
 
+@Test func dispatchRechecksAfterAuthenticationAndRefresh() async throws {
+    struct Stale: Error {}
+    let config = URLSessionConfiguration.ephemeral
+    config.protocolClasses = [GatewayStub.self]
+    let session = URLSession(configuration: config)
+    defer { session.invalidateAndCancel() }
+    for (host, attempts) in [("demo", 1), ("refresh", 2)] {
+        let workspace = Workspace(name: host, host: "https://\(host).cloud.databricks.com?w=42")
+        var events: [String] = []
+        do {
+            _ = try await DatabricksHTTP.post(workspace: workspace, body: Data(), token: { rejected in
+                events.append("authenticate")
+                return rejected == nil ? "old" : "new"
+            }, session: session, beforeSend: {
+                events.append("verify")
+                if events.count == attempts * 2 { throw Stale() }
+            })
+            Issue.record("Dispatched after the image became stale")
+        } catch is Stale {}
+        #expect(events == Array(repeating: ["authenticate", "verify"], count: attempts).flatMap { $0 })
+    }
+    if DatabricksCLI.executable != nil {
+        await #expect(throws: Stale.self) {
+            try await DatabricksCLI.run(["--version"], beforeSend: { throw Stale() })
+        }
+    }
+}
+
 private final class GatewayStub: URLProtocol, @unchecked Sendable {
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
