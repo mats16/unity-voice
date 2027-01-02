@@ -98,9 +98,10 @@ public struct TranscriptFormatter: Sendable {
         }
         return """
         Remove fillers, stutters and accidental repetition.
-        Replace only the corrected part, even across pauses. Remove ALL superseded values and repair cues. Keep only the last choice, not a list. Keep a starting value only for an explicit change from one state to another.
-        When reversing an action, keep the negative with its original recipient, object and time limits. Keep unrelated details, questions and conditions.
-        Keep real alternatives, comparisons, quoted speech and meaningful apologies. Never treat these as self-corrections.
+        Replace only the corrected part. For each corrected fact, keep its last value without mentioning discarded guesses, even as 'Y, not X'. Preserve negations and shared qualifiers such as 'next week' and 'only'. Keep the same value elsewhere if it still applies there.
+        For an actual change from A to B corrected to C, keep A to C. Preserve both sides of comparisons, alternatives and ranges. Keep surviving IDs and numbers exact, including signs, decimal points and units.
+        Remove repair cues even across pauses. When reversing an action, keep the negative with its original recipient, object and time limits. Keep unrelated details, questions and conditions.
+        Preserve quoted speech with its speaker, genuine apologies and uncertainty. Never complete a fragment.
         \(cues)
         """
     }
@@ -147,7 +148,7 @@ public struct TranscriptFormatter: Sendable {
             1. 言いよどみを消す。「えっと」「えーと」「あのー」、名詞を指していない「あの」、同じ語の言い直しの重複を削る。「あの資料」のように物を指す「あの」「この」「その」は残す。
             2. 言い直しを解決する。「いや」「じゃなくて」「ではなく」「ごめん」「失礼」「違った」「やっぱり」で訂正したときは、訂正された語句を最後に言った語句で置き換える。訂正が続いたら最後の一つだけ残す。「XじゃなくてY」「XではなくY」でXを撤回したらYだけを残す。訂正されていない部分は一語も削らない。
             3. 取り消された動作は否定形だけにし、元の文の相手、対象、「まだ」「今日は」などの時の限定を否定形に引き継ぐ。
-            4. 「AからBに」は状態の変化なので、Bだけを訂正したときもAは残す。「変更前は〜、変更後は〜」や比較、列挙された複数の値もすべて残す。
+            4. 「来週の月曜、いや火曜」は「来週の火曜」。「AからBに」でBだけを訂正したときもAは残す。比較、範囲、列挙、別の項目で有効な値はすべて残す。
             5. 引用された発言は「」で囲み、その中の「いや」などは訂正として扱わない。
             6. 句読点は全角の「、」「。」「？」を補う。\(layout)
 
