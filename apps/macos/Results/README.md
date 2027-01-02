@@ -13,7 +13,7 @@
 | [AI 作文](../Tests/UnityVoiceTests/CompositionBenchmark.swift) | 16場面 | 160場面 × 3言語 | 480 |
 | [Slack 返信](../Tests/UnityVoiceTests/ThreadBenchmark.swift) | 16場面 | 160場面 × 3言語 | 480 |
 
-次の確認ではモデルに接続しません。合成会話の画像はメモリ内で切り出します。テストの成功はモデルの出力品質を示しません。
+このディレクトリの計測手順は `apps/macos` で実行します。次の確認ではモデルに接続しません。合成会話の画像はメモリ内で切り出します。テストの成功はモデルの出力品質を示しません。
 
 ```sh
 unset VOICE_TEST_PROFILE VOICE_TRANSLATION_PROFILE VOICE_CONTEXT_PROFILE
@@ -129,7 +129,7 @@ VOICE_CONTEXT_PROFILE=YOUR-PROFILE VOICE_SLACK_IMAGE_BENCH=expanded swift test -
 
 ## 測定範囲と再現手順
 
-macOS 26、Apple Silicon、CLI 1.21.0、Swift リリースビルド。アプリと同じ [Gateway](../Sources/VoiceCore/Gateway.swift) から Unity Gateway の `/ai-gateway/mlflow/v1/responses` を呼び出した。指示は同じ構造の英日2種類。発話は XML の特殊文字をエスケープして別の user メッセージに格納した。全条件で XML を使ったため、XML 自体の効果は切り分けていない。[旧測定](legacy.md)とは条件が異なる。
+macOS 26、Apple Silicon、CLI 1.21.0、Swift リリースビルド。アプリと同じ [測定当時の Gateway](https://github.com/mats16/unity-voice/blob/3ca1d32200e5088f4a121c470ea9f302a6292a48/Sources/VoiceCore/Gateway.swift) から Unity Gateway の `/ai-gateway/mlflow/v1/responses` を呼び出した。指示は同じ構造の英日2種類。発話は XML の特殊文字をエスケープして別の user メッセージに格納した。全条件で XML を使ったため、XML 自体の効果は切り分けていない。[旧測定](legacy.md)とは条件が異なる。
 
 [採点コード](../Sources/VoiceBench/Bench.swift)は必須語・禁則語、列挙の改行などを判定する。例えば「公開せず」は意味を保っても「公開しない」の文字列に一致せず不合格になる。合格でも細かな誤りを見逃し得る。CLI 呼び出し開始から本文の取得までを測定した。モデル間は並行、同一モデルは英日を交互に先行させ、追加10例は4設定を順番に回した。一部の測定は別の組と重なった。回線や負荷の影響を含み、p95 は昇順で上位5%の境界を切り上げた観測値。サービス名と応答の effort を照合した。GLM は応答名が `glm-5.3-flash`。プロバイダー内部の計算量は未確認。
 

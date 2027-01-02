@@ -1,7 +1,8 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-app="$PWD/Univo.app"
+repo=$(cd ../.. && pwd)
+app="$repo/Univo.app"
 identity=${CODE_SIGN_IDENTITY:-}
 requirement=""
 if [[ $# -gt 1 || ( $# == 1 && $1 != --release ) ]]; then
@@ -42,7 +43,7 @@ next="$stage/Univo.app"
 mkdir -p "$next/Contents/MacOS" "$next/Contents/Resources"
 cp Info.plist "$next/Contents/"
 cp AppIcon.icns "$next/Contents/Resources/"
-cp LICENSE "$next/Contents/Resources/LICENSE.txt"
+cp "$repo/LICENSE" "$next/Contents/Resources/LICENSE.txt"
 cp .build/release/UnityVoice "$next/Contents/MacOS/Univo"
 cp -R .build/release/UnityVoice_UnityVoice.bundle "$next/Contents/Resources/"
 sparkle=.build/artifacts/sparkle/Sparkle

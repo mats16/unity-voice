@@ -2,7 +2,7 @@ name: Publish Univo site
 on:
   push:
     branches: [main]
-    paths: ['site/**', '.github/workflows/pages.yml']
+    paths: ['apps/site/**', '.github/workflows/pages.yml']
   workflow_dispatch:
 
 permissions:
@@ -27,6 +27,6 @@ jobs:
           persist-credentials: false
       - uses: actions/upload-pages-artifact@v5
         with:
-          path: site
+          path: apps/site
       - id: deploy
         uses: actions/deploy-pages@v5

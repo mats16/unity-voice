@@ -11,6 +11,7 @@ from pathlib import Path
 
 REPO = "mats16/unity-voice"
 BASE = f"https://github.com/{REPO}/releases"
+INFO_PLIST = "apps/macos/Info.plist"
 NS = "{http://www.andymatuschak.org/xml-namespaces/sparkle}"
 
 
@@ -75,7 +76,10 @@ def main():
     mode.add_argument("--verify-live", action="store_true")
     args = parser.parse_args()
     directory = args.directory
-    info = plistlib.loads(Path("Info.plist").read_bytes())
+    info_path = Path(INFO_PLIST)
+    if args.verify_live and not info_path.exists():
+        info_path = Path("Info.plist")
+    info = plistlib.loads(info_path.read_bytes())
     version = info["CFBundleShortVersionString"]
     tag = f"v{version}"
     head = output("git", "rev-parse", "HEAD")
@@ -96,7 +100,8 @@ def main():
             require(all(r["tag_name"] != tag for r in releases), "Release or draft exists")
             if any(not r["draft"] and not r["prerelease"] for r in releases):
                 latest = output("gh", "api", f"repos/{REPO}/releases/latest", "--jq", ".tag_name")
-                previous = output("gh", "api", f"repos/{REPO}/contents/Info.plist?ref={latest}",
+                previous_path = "Info.plist" if latest == "v1.1.0" else INFO_PLIST
+                previous = output("gh", "api", f"repos/{REPO}/contents/{previous_path}?ref={latest}",
                                   "-H", "Accept: application/vnd.github.raw+json")
                 previous = plistlib.loads(previous.encode())
                 require(previous["SUFeedURL"] == f"{release_base(latest)}/latest/download/appcast.xml",
