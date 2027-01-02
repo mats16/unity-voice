@@ -8,10 +8,11 @@ macOS 26 以降のメニューバーアプリです。音声は Mac で文字に
 
 更新のためにアプリを終了・再起動する前に、履歴機能のない旧版の直前の結果や、未保存の結果を必要に応じてコピーしてください。
 
-[GitHub Releases](https://github.com/mats16/unity-voice/releases/latest) の「Assets」にあるファイル名に合わせて、次の手順でインストールします。Apple シリコンと Intel の両方に対応しています。
+[GitHub Releases](https://github.com/mats16/unity-voice/releases) の「Assets」に `unity-voice-<バージョン>.dmg` がある場合は、次の手順でインストールします。Apple シリコンと Intel の両方に対応しています。
 
-- **`univo-1.1.0.zip`** をダウンロードした場合は、ZIP を展開し、`univo.app` を「アプリケーション」に移動します。
-- **`unity-voice-<バージョン>.dmg`** をダウンロードした場合は、DMG を開き、`Unity Voice.app` を同じウィンドウの「アプリケーション」にドラッグします。コピーが終わったらディスクイメージを取り出します。
+1. DMG をダウンロードして開きます。
+2. `Unity Voice.app` を同じウィンドウの「アプリケーション」にドラッグします。
+3. コピーが終わったらディスクイメージを取り出します。
 
 1.0 をお使いの場合は、録音や翻訳を終えて旧版を終了し、上記の手順で一度だけ入れ替えてください。
 

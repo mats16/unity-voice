@@ -36,11 +36,9 @@ def verify_app(root, info):
     output("spctl", "--assess", "--type", "execute", app)
 
 
-def verify(directory, tmp, version, info, base):
+def verify(directory, tmp, version, info):
     feed = directory / "appcast.xml"
-    slug = info["CFBundleName"].lower().replace(" ", "-")
-    suffix = ".zip" if base == release_base("v1.1.0") else ".dmg"
-    archive = directory / f"{slug}-{version}{suffix}"
+    archive = directory / f"unity-voice-{version}.dmg"
     data, _, footer = feed.read_bytes().rpartition(b"<!-- sparkle-signatures:\n")
     match = re.fullmatch(rb"edSignature: (\S+)\nlength: (\d+)\n-->\s*", footer)
     require(match and int(match[2]) == len(data), "Missing or invalid Sparkle signature block")
@@ -50,26 +48,22 @@ def verify(directory, tmp, version, info, base):
     enclosure = item.find("enclosure")
     require(item.findtext(NS + "version") == info["CFBundleVersion"] and
             item.findtext(NS + "shortVersionString") == version, "Wrong feed version")
-    require(enclosure.get("url") == f"{base}/download/v{version}/{archive.name}" and
+    require(enclosure.get("url") == f"{BASE}/download/v{version}/{archive.name}" and
             int(enclosure.get("length")) == archive.stat().st_size, "Wrong archive URL or size")
     signed = tmp / "signed.xml"
     signed.write_bytes(data)
     output("swift", Path(__file__).with_name("verify.swift"), info["SUPublicEDKey"],
            signed, match[1].decode(), archive, enclosure.attrib[NS + "edSignature"])
-    if suffix == ".zip":
-        output("ditto", "-x", "-k", archive, tmp)
-        verify_app(tmp, info)
-    else:
-        output("codesign", "--verify", "--strict", archive)
-        output("xcrun", "stapler", "validate", archive)
-        output("spctl", "--assess", "--type", "open", "--context", "context:primary-signature", archive)
-        mount = tmp / "image"
-        output("hdiutil", "attach", "-readonly", "-nobrowse", "-mountpoint", mount, archive)
-        try:
-            require(os.readlink(mount / "Applications") == "/Applications", "Wrong Applications link")
-            verify_app(mount, info)
-        finally:
-            output("hdiutil", "detach", mount)
+    output("codesign", "--verify", "--strict", archive)
+    output("xcrun", "stapler", "validate", archive)
+    output("spctl", "--assess", "--type", "open", "--context", "context:primary-signature", archive)
+    mount = tmp / "image"
+    output("hdiutil", "attach", "-readonly", "-nobrowse", "-mountpoint", mount, archive)
+    try:
+        require(os.readlink(mount / "Applications") == "/Applications", "Wrong Applications link")
+        verify_app(mount, info)
+    finally:
+        output("hdiutil", "detach", mount)
     return feed, archive
 
 
@@ -86,11 +80,10 @@ def main():
     tag = f"v{version}"
     head = output("git", "rev-parse", "HEAD")
     require((directory / "commit").read_text().strip() == head, "Build does not match HEAD")
-    base = release_base(tag) if args.verify_live else BASE
-    require(info["SUFeedURL"] == f"{base}/latest/download/appcast.xml", "Unexpected update feed")
+    require(info["SUFeedURL"] == f"{BASE}/latest/download/appcast.xml", "Unexpected update feed")
     with tempfile.TemporaryDirectory() as temp:
         tmp = Path(temp)
-        feed, archive = verify(directory, tmp, version, info, base)
+        feed, archive = verify(directory, tmp, version, info)
         print(f"Verified {tag} build {info['CFBundleVersion']} at {head}", flush=True)
         if args.publish:
             require(not output("git", "status", "--porcelain"), "Dirty worktree")

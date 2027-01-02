@@ -31,9 +31,9 @@ python3 .agents/skills/release-unity-voice-app/scripts/publish.py "$dir" --publi
 
 If publishing is interrupted, inspect the remote tag and release before retrying. Do not publish again to verify a release.
 
-## Recheck a published release
+## Recheck a published DMG release
 
-Start in the current checkout with `dir` set to the original build directory. Set `release_root` to a separate checkout at the commit recorded in `$dir/commit`. Use the current verifier even for older tags. The script shipped in v1.1.0 always compares against the latest feed.
+Start in the current checkout with `dir` set to the original build directory. Set `release_root` to a separate checkout at the commit recorded in `$dir/commit`.
 
 ```sh
 verifier="$PWD/.agents/skills/release-unity-voice-app/scripts/publish.py"
