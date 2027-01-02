@@ -25,14 +25,14 @@ import Testing
     }
 }
 
-@Test func recommendedRequestUsesGLMFlashLow() throws {
+@Test func recommendedRequestUsesLunaMedium() throws {
     let provider = DatabricksProvider(profile: "demo", model: DatabricksProvider.recommendedModel, effort: DatabricksProvider.recommendedEffort)
     let input = try TranscriptFormatter().resolved(for: provider).input(for: "明日")
-    #expect(input.transcript == "入力：明日\n出力：")
+    #expect(input.transcript == "明日")
     let data = try provider.requestBody(for: input)
     let body = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
-    #expect(body["model"] as? String == "system.ai.glm-5-3-flash")
-    #expect((body["reasoning"] as? [String: String])?["effort"] == "low")
+    #expect(body["model"] as? String == "system.ai.gpt-6-luna")
+    #expect((body["reasoning"] as? [String: String])?["effort"] == "medium")
 }
 
 @Test func destinationMustStillMatchSelectedWorkspace() throws {

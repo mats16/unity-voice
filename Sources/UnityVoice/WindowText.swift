@@ -132,8 +132,11 @@ extension Destination {
     }
 
     nonisolated static func crop(_ image: CGImage, frame: CGRect, rect: CGRect) -> CGImage? {
-        guard frame.contains(rect), !rect.isEmpty, !frame.isEmpty, rect != frame else { return nil }
-        let local = rect.offsetBy(dx: -frame.minX, dy: -frame.minY)
+        let bounded = frame.intersection(rect)
+        guard !bounded.isEmpty, bounded != frame,
+              rect.width - bounded.width <= frame.width.ulp,
+              rect.height - bounded.height <= frame.height.ulp else { return nil }
+        let local = bounded.offsetBy(dx: -frame.minX, dy: -frame.minY)
         let pixels = local.applying(CGAffineTransform(scaleX: CGFloat(image.width) / frame.width,
                                                      y: CGFloat(image.height) / frame.height))
         guard pixels.width > 2, pixels.height > 2 else { return nil }

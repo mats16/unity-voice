@@ -65,6 +65,29 @@ struct WindowTextTests {
     #expect(Destination.conversation(pane: pane, list: list, footer: footer, input: CGRect(x: 820, y: 340, width: 1, height: 2)) == nil)
 }
 
+@MainActor @Test(arguments: [1.0, 1.5, 2.0])
+func slackCropKeepsOnlyMessagePixels(scale: CGFloat) throws {
+    let bitmap = try Painter.render(dark: false) { painter in
+        painter.fill(0, 0, 1056, 640, .black)
+        painter.fill(550, 80, 506, 400, .white)
+    }
+    let image = try #require(bitmap.cgImage)
+    let frame = CGRect(x: -900, y: 50, width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale)
+    let messages = CGRect(x: frame.minX + 550 / scale, y: frame.minY + 80 / scale,
+                          width: 506 / scale, height: 400 / scale)
+    let crop = try #require(Destination.crop(image, frame: frame, rect: messages))
+    #expect(Destination.crop(image, frame: frame, rect: messages.offsetBy(dx: 0.01, dy: 0)) == nil)
+    #expect(Destination.crop(image, frame: frame, rect: frame.insetBy(dx: -1, dy: -1)) == nil)
+    #expect(crop.width >= 504 && crop.height >= 398)
+    let pixels = NSBitmapImageRep(cgImage: crop)
+    for column in [0, crop.width - 1] {
+        for row in [0, crop.height - 1] {
+            let color = try #require(pixels.colorAt(x: column, y: row)?.usingColorSpace(.deviceGray))
+            #expect(color.whiteComponent > 0.99)
+        }
+    }
+}
+
 @MainActor @Test func unknownWebOriginsNeverAuthorizeWholeWindowOCR() {
     let web = Destination.Container.web(AXUIElementCreateApplication(getpid()))
     typealias Scope = Destination.CaptureScope

@@ -30,11 +30,14 @@ extension App {
         }
     }
 
-    var configuredProvider: (any ModelProvider)? {
+    func configuredProvider(for mode: Mode) -> (any ModelProvider)? {
         if cliState == .ready && databricksRoute == .newWorkspace { return nil }
         switch provider {
         case .databricks:
             guard cliState == .ready, let selectedWorkspace else { return nil }
+            if mode == .compose && !customDatabricks {
+                return DatabricksProvider.recommendedComposition(workspace: selectedWorkspace)
+            }
             return DatabricksProvider(workspace: selectedWorkspace,
                                       model: customDatabricks ? databricksModel.trimmingCharacters(in: .whitespacesAndNewlines)
                                                                : DatabricksProvider.recommendedModel,

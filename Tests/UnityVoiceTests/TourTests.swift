@@ -520,7 +520,11 @@ struct AppPreferenceTests {
         fresh.customDatabricks = true
         fresh.databricksEffort = "high"
         let restored = UnityVoice.App()
-        #expect(restored.databricksModel == "system.ai.glm-5-3-flash" && restored.databricksEffort == "high")
+        #expect(restored.databricksModel == "system.ai.gpt-6-luna" && restored.databricksEffort == "high")
+        restored.databricksModel = "system.ai.glm-5-3-flash"
+        restored.databricksEffort = "low"
+        let manual = UnityVoice.App()
+        #expect(manual.customDatabricks && manual.databricksModel == "system.ai.glm-5-3-flash" && manual.databricksEffort == "low")
     }
 
     @Test func developerOverridesAreOptInAndIndependent() throws {
@@ -536,25 +540,44 @@ struct AppPreferenceTests {
         app.connections = [(Workspace(name: "demo", host: "https://demo.cloud.databricks.com"), true)]
         app.selectedWorkspace = app.profiles[0]
         app.databricksModel = "my.schema.experimental"
-        app.databricksEffort = "medium"
+        app.databricksEffort = "high"
         app.customDatabricks = false
-        let standard = try #require(app.configuredProvider as? DatabricksProvider)
-        #expect(standard.model == "system.ai.glm-5-3-flash" && standard.effort == "low")
+        let standard = try #require(app.configuredProvider(for: .dictate) as? DatabricksProvider)
+        #expect(standard.model == "system.ai.gpt-6-luna" && standard.effort == "medium")
+        #expect(app.configuredProvider(for: .translate)?.model == standard.model)
+        let draft = try #require(app.makeRecordingRun(.compose)?.provider as? DatabricksProvider)
+        #expect(draft.model == "system.ai.gpt-6-2-sol" && draft.effort == "medium")
+        func requestEffort(_ provider: DatabricksProvider, image: Bool) throws -> String? {
+            let words = "その時間でお願いします"
+            let locale = Locale(identifier: "ja_JP")
+            let data = image
+                ? try provider.slackReplyBody(words: words, locale: locale, threadPNG: Data([137, 80, 78, 71, 13, 10, 26, 10]))
+                : try provider.requestBody(for: .composition(words, field: .thread, locale: locale))
+            let request = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            return (request["reasoning"] as? [String: String])?["effort"]
+        }
+        #expect(try requestEffort(draft, image: true) == "low")
+        #expect(try requestEffort(draft, image: false) == "medium")
         app.customDatabricks = true
-        let experiment = try #require(app.configuredProvider as? DatabricksProvider)
-        #expect(experiment.model == "my.schema.experimental" && experiment.effort == "medium")
+        let experiment = try #require(app.configuredProvider(for: .compose) as? DatabricksProvider)
+        #expect(experiment.model == "my.schema.experimental" && experiment.effort == "high")
+        #expect(app.configuredProvider(for: .dictate)?.model == experiment.model)
+        app.databricksModel = draft.model
+        let manual = try #require(app.configuredProvider(for: .compose) as? DatabricksProvider)
+        #expect(try requestEffort(manual, image: true) == "high")
         app.provider = .chatGPT
         app.chatGPT = try sampleSession()
         app.customChatGPT = false
-        let fallback = try #require(app.configuredProvider as? ChatGPTProvider)
+        let fallback = try #require(app.configuredProvider(for: .compose) as? ChatGPTProvider)
         #expect(fallback.model == "test" && fallback.effort.isEmpty)
         app.chatGPT = try sampleSession(slugs: ["test", "gpt-6-luna"])
         app.chatGPTModel = "test"
         app.chatGPTEffort = "high"
-        let openAI = try #require(app.configuredProvider as? ChatGPTProvider)
+        let openAI = try #require(app.configuredProvider(for: .dictate) as? ChatGPTProvider)
         #expect(openAI.model == "gpt-6-luna" && openAI.effort == "medium")
+        #expect(app.configuredProvider(for: .compose)?.model == openAI.model)
         app.customChatGPT = true
-        let custom = try #require(app.configuredProvider as? ChatGPTProvider)
+        let custom = try #require(app.configuredProvider(for: .compose) as? ChatGPTProvider)
         #expect(custom.model == "test" && custom.effort == "high")
     }
 

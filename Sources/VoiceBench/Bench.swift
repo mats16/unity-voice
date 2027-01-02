@@ -173,7 +173,10 @@ let fresh = [
                 throw VoiceError("system.ai.model:effort:en:both の形式で指定してください。")
             }
             let provider = DatabricksProvider(profile: args[2], model: parts[0], effort: parts.count > 1 ? parts[1] : "")
-            if parts.count < 3 { return (provider, TranscriptFormatter().resolved(for: provider)) }
+            if parts.count < 3 {
+                let formatter = TranscriptFormatter().resolved(for: provider)
+                return (provider, formatter, formatter.markup == .glmJa ? "ja" : "localized")
+            }
             var formatter = TranscriptFormatter(englishInstructions: parts[2] == "en")
             if parts.count == 4 {
                 guard let markup = TranscriptFormatter.Markup(rawValue: parts[3]), markup != .glmJa,
@@ -184,15 +187,15 @@ let fresh = [
             } else if parts[2] == "en" {
                 formatter.markup = .plainFinal
             }
-            return (provider, formatter)
+            return (provider, formatter, parts[2])
         }
         guard !candidates.isEmpty else { throw VoiceError("モデルを指定してください。") }
         for index in 0..<(rounds == 0 ? 1 : rounds * cases.count) {
             let example = cases[index % cases.count]
             for offset in candidates.indices {
-                let (provider, formatter) = candidates[(offset + index) % candidates.count]
+                let (provider, formatter, prompt) = candidates[(offset + index) % candidates.count]
                 var row: [String: Any] = ["model":provider.model, "effort":provider.effort, "trial":index,
-                                          "prompt":formatter.englishInstructions ? "en" : "ja", "input":example.input,
+                                          "prompt":prompt, "input":example.input,
                                           "markup":formatter.markup.rawValue]
                 let start = DispatchTime.now().uptimeNanoseconds
                 do {
