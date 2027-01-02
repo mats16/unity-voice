@@ -80,7 +80,7 @@ struct SettingsView: View {
     private var brand: some View {
         HStack(spacing: 6) {
             BrandMark(size: 36)
-            Text("Unity Voice").font(.system(size: 16, weight: .semibold))
+            Text("Univo").font(.system(size: 16, weight: .semibold))
         }
     }
 
@@ -341,7 +341,7 @@ struct PermissionsView: View {
             else { Button("許可する") { app.allowAccessibility() }.buttonStyle(.borderedProminent).disabled(app.busy) }
         }
         if app.modifierState == .unavailable {
-            Text("キーを検出できません。Unity Voice を開き直してください。").foregroundStyle(.orange)
+            Text("キーを検出できません。Univo を開き直してください。").foregroundStyle(.orange)
         }
     }
     private var allowed: some View {
@@ -458,7 +458,7 @@ private struct MicrophonePicker: View {
         } else if missing {
             "再接続するか、別のマイクを選んでください。"
         } else {
-            "Unity Voice だけでこのマイクを使います。"
+            "Univo だけでこのマイクを使います。"
         }
         SettingRow("使用するマイク", note) {
             let choices = [("", defaultName.map { "\(system)（\($0)）" } ?? system)]

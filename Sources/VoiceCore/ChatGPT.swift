@@ -125,7 +125,7 @@ public actor ChatGPTSession {
                           "scope": "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct",
                           "resource": resource, "state": state, "nonce": nonce,
                           "code_challenge_method": "S256", "code_challenge": challenge]
-            if clientID == nil { fields["agent_name_hint"] = "Unity Voice" }
+            if clientID == nil { fields["agent_name_hint"] = "Univo" }
             else if requestConsent { fields["prompt"] = "consent" }
             return URL(string: "https://auth.openai.com/api/accounts/authorize")!
                 .appending(queryItems: fields.map { URLQueryItem(name: $0.key, value: $0.value) })

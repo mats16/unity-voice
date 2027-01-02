@@ -1,6 +1,6 @@
-# Unity Voice
+# Univo
 
-Unity Voice is a dictation and translation app for macOS 26+. Use Swift 6.2+ and the macOS 26 SDK or later.
+Univo is a dictation and translation app for macOS 26+. Use Swift 6.2+ and the macOS 26 SDK or later.
 
 ## Where to make changes
 
@@ -26,4 +26,4 @@ swift test -c release
 
 - Speech recognition: run `./scripts/test-speech.sh` with synthetic Japanese and English speech.
 - Tour or settings UI: set `VOICE_UI_DIR` to an empty directory, run `swift test -c release --filter renderScreens`, and inspect the images.
-- Manual app checks: build with `./scripts/build-app.sh`. It replaces the existing `Unity Voice.app`, so keep its signature checks intact.
+- Manual app checks: build with `./scripts/build-app.sh`. It replaces the existing `Univo.app`, so keep its signature checks intact.

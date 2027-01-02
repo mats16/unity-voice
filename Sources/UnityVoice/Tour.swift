@@ -13,7 +13,7 @@ enum TourStep: Int, CaseIterable {
 
     var title: String {
         switch self {
-        case .welcome: "Unity Voice へようこそ"
+        case .welcome: "Univo へようこそ"
         case .access: "声を入力する準備"
         case .keys: "キーを押してみましょう"
         case .message: "言い直しても、大丈夫。"
@@ -198,7 +198,7 @@ struct TourView: View {
                     Text("キーを試すにはアクセシビリティを許可してください。").foregroundStyle(.secondary)
                     Button("アクセシビリティを許可") { app.allowAccessibility() }
                 } else if app.modifierState == .unavailable {
-                    Text("キーを検出できません。Unity Voice を開き直してください。").foregroundStyle(.orange)
+                    Text("キーを検出できません。Univo を開き直してください。").foregroundStyle(.orange)
                 } else if app.shortcutVerified {
                     Label("キーを確認できました", systemImage: "checkmark.circle.fill").foregroundStyle(.blue)
                 } else if app.shortcutStyle == .capsLock {

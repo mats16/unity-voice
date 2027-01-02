@@ -807,7 +807,7 @@ struct AppPreferenceTests {
         app.pane = .dictionary
         app.dictionary = [:]
         try await snapshot("dictionary-empty")
-        app.dictionary = ["ユニティボイス": "Unity Voice", "データブリックス": "Databricks", "ディープコンテキスト": "Deep Context"]
+        app.dictionary = ["ユニボ": "Univo", "データブリックス": "Databricks", "ディープコンテキスト": "Deep Context"]
         try await snapshot("dictionary")
         app.dictionaryDraft = DictionaryView.Draft(original: nil, word: "編集中")
         try await Task.sleep(for: .milliseconds(450))

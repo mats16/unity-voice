@@ -1,9 +1,9 @@
 ---
 name: release-unity-voice-app
-description: Prepare, notarize, verify or publish a Unity Voice macOS release on GitHub with a signed Sparkle update feed. Use for Unity Voice のリリース準備、配布、公証、公開後の確認.
+description: Prepare, notarize, verify or publish a Univo macOS release on GitHub with a signed Sparkle update feed. Use for Univo のリリース準備、配布、公証、公開後の確認.
 ---
 
-# Release Unity Voice
+# Release Univo
 
 Run from the repository root. Follow [AGENTS.md](../../../AGENTS.md) for testing and privacy. Keep the local app in place. Only publish when the user asks to publish or cut a release. A request to prepare or check a release stops before external writes unless it explicitly includes notarization.
 

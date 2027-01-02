@@ -17,7 +17,7 @@ enum ChatGPTCallback {
                     guard let port = listener.port else { return }
                     let url = try await callback(from: connection, port: port.rawValue, state: state)
                     let status = url == nil ? "404 Not Found" : "200 OK"
-                    let body = "<!doctype html><meta charset=\"utf-8\"><title>Unity Voice</title><p>Unity Voice に戻ってください。このページは閉じてかまいません。</p>"
+                    let body = "<!doctype html><meta charset=\"utf-8\"><title>Univo</title><p>Univo に戻ってください。このページは閉じてかまいません。</p>"
                     let head = "HTTP/1.1 \(status)\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: \(body.utf8.count)\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
                     try await connection.send(Data((head + body).utf8), endOfStream: true)
                     if let url { callbackSink.yield(url) }

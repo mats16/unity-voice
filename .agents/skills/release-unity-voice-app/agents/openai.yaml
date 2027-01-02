@@ -1,4 +1,4 @@
 interface:
-  display_name: "Unity Voice App Release"
-  short_description: "Prepare, verify and publish Unity Voice updates on GitHub"
-  default_prompt: "Use $release-unity-voice-app to prepare and verify the next Unity Voice release."
+  display_name: "Univo App Release"
+  short_description: "Prepare, verify and publish Univo updates on GitHub"
+  default_prompt: "Use $release-unity-voice-app to prepare and verify the next Univo release."
