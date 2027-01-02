@@ -58,6 +58,9 @@ extension AppPreferenceTests {
         app.targetLanguage = "en_GB"
         let run = try #require(app.makeRecordingRun(.translate))
         app.targetLanguage = "ja_JP"
+        let tags = try #require((run.provider as? DatabricksProvider)?.recordingTags)
+        #expect(tags.mode == "translate" && tags.sourceLanguage == run.formatter.locale.identifier)
+        #expect(tags.targetLanguage == "en_GB" && tags.targetApp == nil)
         #expect(RecordingPhase.preparing(run).target?.identifier == "en_GB")
         #expect(RecordingPhase.formatting(run).target?.identifier == "en_GB")
         #expect(RecordingPhase.formatting(run).canCancel)
@@ -67,6 +70,10 @@ extension AppPreferenceTests {
         app.cancel()
         #expect(app.message == "入力しました。")
         let dictate = try #require(app.makeRecordingRun(.dictate))
+        let dictationTags = try #require((dictate.provider as? DatabricksProvider)?.recordingTags)
+        #expect(dictationTags.mode == "dictate" && dictationTags.targetLanguage == nil)
+        let compose = try #require(app.makeRecordingRun(.compose)?.provider as? DatabricksProvider)
+        #expect(compose.recordingTags?.mode == "compose" && compose.recordingTags?.targetLanguage == nil)
         #expect(RecordingPhase.preparing(dictate).target == nil)
         #expect(RecordingPhase.formatting(dictate).target == nil)
     }

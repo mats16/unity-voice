@@ -9,6 +9,9 @@ public struct DatabricksProvider: ModelProvider {
     public let model: String
     public let effort: String
     private var imageEffort: String?
+    package var allowServiceImprovement = false
+    package typealias RecordingTags = (mode: String, sourceLanguage: String, targetLanguage: String?, targetApp: String?)
+    package var recordingTags: RecordingTags?
 
     package static func recommendedComposition(workspace: Workspace) -> Self {
         var provider = Self(workspace: workspace, model: "system.ai.gpt-6-2-sol", effort: recommendedEffort)
@@ -109,16 +112,24 @@ public struct DatabricksProvider: ModelProvider {
             throw VoiceError("Databricks のプロファイルを選び直してください。")
         }
         let data: Data
+        var gateway: FormattingResult.Gateway?
         if oauth {
-            data = try await DatabricksHTTP.post(workspace: workspace, body: body, token: workspace.accessToken,
-                                                 beforeSend: beforeSend)
+            let response = try await DatabricksHTTP.post(workspace: workspace, body: body, token: workspace.accessToken,
+                                                          allowServiceImprovement: allowServiceImprovement,
+                                                          recordingTags: recordingTags,
+                                                          beforeSend: beforeSend)
+            data = response.data
+            gateway = (response.requestID, allowServiceImprovement)
         } else {
             data = try await DatabricksCLI.run(["api", "post", "/ai-gateway/mlflow/v1/responses",
                                                 "--profile", profile, "--json", "@/dev/stdin"], body: body, host: workspace.host,
                                                beforeSend: beforeSend)
         }
         try Task.checkCancellation()
-        do { return try FormattingResult(responsesData: data) }
-        catch is DecodingError { throw VoiceError("Databricks の応答を読み取れませんでした。") }
+        do {
+            var result = try FormattingResult(responsesData: data)
+            result.gateway = gateway
+            return result
+        } catch is DecodingError { throw VoiceError("Databricks の応答を読み取れませんでした。") }
     }
 }

@@ -100,8 +100,17 @@ final class History {
         }
         lastRecordedID = item.id
         items.insert(item, at: 0)
-        if defaults != nil, (try? database?.insert(item)) == nil { unsaved.insert(item.id) }
+        if defaults != nil, (try? database?.write(item, inserting: true)) == nil { unsaved.insert(item.id) }
         prune()
+    }
+
+    func toggleFlag(_ id: UUID) throws {
+        guard let index = items.firstIndex(where: { $0.id == id }), items[index].output != nil,
+              !unsaved.contains(id) else { return }
+        var item = items[index]
+        item.flaggedAt = item.flaggedAt == nil ? .now : nil
+        try database?.write(item, inserting: false)
+        items[index] = item
     }
 
     struct Confirmation: Equatable {
@@ -237,15 +246,16 @@ private final class HistoryDatabase {
         }
     }
 
-    func insert(_ item: HistoryItem) throws {
+    func write(_ item: HistoryItem, inserting: Bool) throws {
         let data = try JSONEncoder().encode(item)
         var query: OpaquePointer?
-        let sql = "INSERT INTO history(id, item) VALUES ('\(item.id.uuidString)', ?)"
+        let sql = inserting ? "INSERT INTO history(id, item) VALUES ('\(item.id.uuidString)', ?)"
+                            : "UPDATE history SET item = ? WHERE id = '\(item.id.uuidString)'"
         guard sqlite3_prepare_v2(db, sql, -1, &query, nil) == SQLITE_OK else { throw CocoaError(.fileWriteUnknown) }
         try data.withUnsafeBytes { bytes in
             defer { sqlite3_finalize(query) }
             guard sqlite3_bind_blob(query, 1, bytes.baseAddress, Int32(bytes.count), nil) == SQLITE_OK,
-                  sqlite3_step(query) == SQLITE_DONE else { throw CocoaError(.fileWriteUnknown) }
+                  sqlite3_step(query) == SQLITE_DONE, sqlite3_changes(db) == 1 else { throw CocoaError(.fileWriteUnknown) }
         }
     }
 

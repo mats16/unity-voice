@@ -211,7 +211,7 @@ func comparePublicSlackScreens() async throws {
         }
         try provider.validateDestination(await Workspace.profiles())
         let start = DispatchTime.now().uptimeNanoseconds
-        let data = try await DatabricksHTTP.post(workspace: workspace, body: request, token: workspace.accessToken)
+        let data = try await DatabricksHTTP.post(workspace: workspace, body: request, token: workspace.accessToken).data
         let elapsed = Int((DispatchTime.now().uptimeNanoseconds - start) / 1_000_000)
         let result = try FormattingResult(responsesData: data)
         let row = Row(id: id, field: formatter.field, arm: arm, words: words, text: result.text,

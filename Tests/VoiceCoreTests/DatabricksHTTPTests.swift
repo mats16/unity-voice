@@ -83,9 +83,22 @@ private final class GatewayStub: URLProtocol, @unchecked Sendable {
         if request.url?.host == "demo.cloud.databricks.com" { Issue.record("Sent after cancellation") }
         let url = request.url!
         let bearer = request.value(forHTTPHeaderField: "Authorization")
+        let allowed = url.host == "allowed.cloud.databricks.com"
+        var expected = ["app": "univo", "service_improvement_opt_out": allowed ? "false" : "true"]
+        if allowed || url.host == "opted-out.cloud.databricks.com" {
+            expected["mode"] = "translate"
+            expected["source_language"] = "ja_JP"
+            expected["target_language"] = "en_GB"
+            if allowed { expected["target_app"] = "メモ🍎 \"Pro\"" }
+        }
         guard request.httpMethod == "POST", url.path == "/ai-gateway/mlflow/v1/responses", url.query == nil,
               request.value(forHTTPHeaderField: "Content-Type") == "application/json",
               request.value(forHTTPHeaderField: "X-Databricks-Workspace-Id") == "42",
+              request.value(forHTTPHeaderField: "User-Agent") == "Univo",
+              request.value(forHTTPHeaderField: "Content-Usage") == nil,
+              let tags = request.value(forHTTPHeaderField: "Databricks-Ai-Gateway-Request-Tags"),
+              let values = try? JSONDecoder().decode([String: String].self, from: Data(tags.utf8)),
+              tags.utf8.allSatisfy({ $0 < 128 }), values == expected,
               bearer == "Bearer old" || bearer == "Bearer new" else {
             client?.urlProtocol(self, didFailWithError: URLError(.badURL))
             return
@@ -95,7 +108,10 @@ private final class GatewayStub: URLProtocol, @unchecked Sendable {
             client?.urlProtocol(self, didFailWithError: URLError(URLError.Code(rawValue: status)))
             return
         }
-        let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: ["Retry-After": "12"])!
+        var headers = ["Retry-After": "12"]
+        if status == 401 { headers["x-request-id"] = "rejected" }
+        if status == 200 && url.host == "opted-out.cloud.databricks.com" { headers["X-Request-ID"] = "successful" }
+        let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: headers)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: Data("private body".utf8))
         client?.urlProtocolDidFinishLoading(self)
@@ -107,23 +123,25 @@ private final class GatewayStub: URLProtocol, @unchecked Sendable {
     config.protocolClasses = [GatewayStub.self]
     let session = URLSession(configuration: config)
     defer { session.invalidateAndCancel() }
-    for (scenario, message) in [("refresh", ""), ("401", "ログイン"), ("403", "権限"), ("404", "モデル"),
+    for (scenario, message) in [("opted-out", ""), ("allowed", ""), ("401", "ログイン"), ("403", "権限"), ("404", "モデル"),
                                 ("400", "effort"), ("429", "12 秒"), ("503", "一時的"), ("307", "307"),
                                 ("-1001", "タイムアウト"), ("-1005", "途切れ"), ("-1009", "ネットワーク")] {
         let workspace = Workspace(name: "demo", host: "https://\(scenario).CLOUD.databricks.com:443/?workspace_id=42")
         var refreshes: [Bool] = []
         do {
-            let data = try await DatabricksHTTP.post(workspace: workspace, body: Data("{}".utf8), token: { rejected in
+            let response = try await DatabricksHTTP.post(workspace: workspace, body: Data("{}".utf8), token: { rejected in
                 refreshes.append(rejected == "old")
                 guard refreshes.count <= 2 else { throw VoiceError("unexpected retry") }
                 return rejected == nil ? "old" : "new"
-            }, session: session)
-            #expect(scenario == "refresh")
-            #expect(data == Data("private body".utf8))
+            }, allowServiceImprovement: scenario == "allowed",
+               recordingTags: message.isEmpty ? ("translate", "ja_JP", "en_GB", "メモ🍎 \"Pro\"") : nil, session: session)
+            #expect(message.isEmpty)
+            #expect(response.data == Data("private body".utf8))
+            #expect(response.requestID == (scenario == "opted-out" ? "successful" : nil))
         } catch {
             #expect(!message.isEmpty && error.localizedDescription.contains(message))
             #expect(!error.localizedDescription.contains("private body"))
         }
-        #expect(refreshes == (["refresh", "401"].contains(scenario) ? [false, true] : [false]))
+        #expect(refreshes == (message.isEmpty || scenario == "401" ? [false, true] : [false]))
     }
 }

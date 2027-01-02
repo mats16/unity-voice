@@ -197,6 +197,9 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
     var formatForField = UserDefaults.standard.object(forKey: "formatForField") as? Bool ?? true {
         didSet { UserDefaults.standard.set(formatForField, forKey: "formatForField") }
     }
+    var allowServiceImprovement = UserDefaults.standard.bool(forKey: "allowServiceImprovement") {
+        didSet { UserDefaults.standard.set(allowServiceImprovement, forKey: "allowServiceImprovement") }
+    }
     var deepContext = UserDefaults.standard.bool(forKey: "deepContext") {
         didSet { UserDefaults.standard.set(deepContext, forKey: "deepContext") }
     }
@@ -803,11 +806,19 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
     }
 
     func makeRecordingRun(_ mode: Mode) -> RecordingRun? {
-        guard let provider = configuredProvider(for: mode) else { return nil }
+        guard var provider = configuredProvider(for: mode) else { return nil }
         let target = mode == .translate ? Locale(identifier: targetLanguage) : nil
         var formatter = TranscriptFormatter(locale: Locale(identifier: language), target: target)
         let delivery: RecordingRun.Delivery = activeTour == nil
             ? .external(Destination.capture()) : .practice(PracticeDestination(settings))
+        if var service = provider as? DatabricksProvider {
+            var appName: String?
+            if service.allowServiceImprovement, case let .external(destination?) = delivery {
+                appName = NSRunningApplication(processIdentifier: destination.pid)?.localizedName
+            }
+            service.recordingTags = (mode.rawValue, formatter.locale.identifier, target?.identifier, appName)
+            provider = service
+        }
         var field = WritingField.unknown
         if mode != .translate, formatForField || mode == .compose, case let .external(target?) = delivery {
             field = target.writingField
@@ -928,12 +939,12 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
         }
         try Task.checkCancellation()
         phase = .inserting(run)
-        await deliver(run, words: words, output: result.text)
+        await deliver(run, words: words, output: result.text, gateway: result.gateway)
         try Task.checkCancellation()
         phase = .idle
     }
 
-    func deliver(_ run: RecordingRun, words: String, output: String?) async {
+    func deliver(_ run: RecordingRun, words: String, output: String?, gateway: FormattingResult.Gateway? = nil) async {
         let spelling = Spelling(dictionary: run.dictionary)
         switch run.delivery {
         case let .practice(target):
@@ -943,7 +954,9 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
                 message = "入力先が変わったため、練習欄に入力しませんでした。"
             }
         case let .external(target):
-            let item = HistoryItem.result(mode: run.mode, raw: words, output: output, field: run.formatter.field, spelling: spelling)
+            var item = HistoryItem.result(mode: run.mode, raw: words, output: output, field: run.formatter.field, spelling: spelling)
+            item.gatewayRequestId = gateway?.requestID
+            item.serviceImprovementAllowed = gateway?.serviceImprovementAllowed
             guard let output = item.output else {
                 history.record(item, needsCopy: true)
                 selectPane(.history)

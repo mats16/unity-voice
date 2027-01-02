@@ -53,6 +53,39 @@ struct HistoryTests {
         }
     }
 
+    @Test func flagsPersistWithoutReorderingOrChangingConsent() throws {
+        try withHistory { history, directory, defaults in
+            let reply = HistoryItem(mode: .compose, raw: "依頼", output: "結果", html: "<b>結果</b>",
+                                    gatewayRequestId: "request-1", serviceImprovementAllowed: false)
+            let legacy = HistoryItem(mode: .translate, raw: "こんにちは", output: "Hello")
+            history.record(reply, needsCopy: false)
+            history.record(legacy, needsCopy: false)
+            var lock: OpaquePointer?
+            try #require(sqlite3_open(directory.appending(path: "history.sqlite").path, &lock) == SQLITE_OK)
+            defer { sqlite3_close(lock) }
+            try #require(sqlite3_exec(lock, "BEGIN EXCLUSIVE", nil, nil, nil) == SQLITE_OK)
+            #expect(throws: CocoaError.self) { try history.toggleFlag(reply.id) }
+            #expect(history.items.last?.flaggedAt == nil)
+            try #require(sqlite3_exec(lock, "ROLLBACK", nil, nil, nil) == SQLITE_OK)
+            try history.toggleFlag(reply.id)
+            let flaggedAt = try #require(history.items.last?.flaggedAt)
+            let reopened = History()
+            reopened.open(directory: directory, defaults: defaults)
+            #expect(reopened.items.map(\.id) == [legacy.id, reply.id])
+            #expect(reopened.latest?.serviceImprovementAllowed == nil && reopened.latest?.flaggedAt == nil)
+            let saved = try #require(reopened.items.last)
+            #expect(saved.flaggedAt == flaggedAt && saved.date == reply.date && saved.html == reply.html)
+            #expect(saved.gatewayRequestId == "request-1" && saved.serviceImprovementAllowed == false)
+            try reopened.toggleFlag(reply.id)
+            try reopened.toggleFlag(legacy.id)
+            let final = History()
+            final.open(directory: directory, defaults: defaults)
+            #expect(final.items.last?.flaggedAt == nil && final.latest?.flaggedAt != nil)
+            final.prune(now: .distantFuture)
+            #expect(final.items.isEmpty)
+        }
+    }
+
     @Test func defaultPersistsTextAndIndividualDeletions() throws {
         try withHistory { history, directory, defaults in
             #expect(history.retention == .week)

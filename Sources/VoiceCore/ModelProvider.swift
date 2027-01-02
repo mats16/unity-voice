@@ -11,6 +11,8 @@ public struct FormattingInput: Sendable, Equatable {
 }
 
 public struct FormattingResult: Sendable {
+    package typealias Gateway = (requestID: String?, serviceImprovementAllowed: Bool)
+    package internal(set) var gateway: Gateway?
     public let text: String
     public let model: String?
     public let effort: String?
