@@ -60,7 +60,17 @@ let expandedValidation = validation + validationPairs.flatMap { topic, first, se
         Example("\(topic)は\(first) いや \(second)でお願いします", [topic, second, "お願い"], [first, "いや"]),
         Example("\(topic)は\(first) あ 違う \(second) ごめん やっぱり\(first)です", [topic, first], [second, "違う", "ごめん", "やっぱり"]),
         Example("\(topic)を\(first)から\(second)に変更するのは承認後です", [topic, "\(first)から\(second)"]) {
-            $0.contains(/変更するのは承認後(?:です|だ)?[。.]?\s*$/)
+            let clause = $0.replacing("\(topic)を", with: "\(topic)は").replacing("、", with: "")
+            let subject = "\(topic)は"
+            let change = "\(first)から\(second)に"
+            if clause.hasPrefix(subject + change) {
+                let ending = clause.dropFirst(subject.count + change.count)
+                return ending.wholeMatch(of: /変更するのは承認後(?:です|だ)?[。.]?\s*/) != nil
+                    || ending.wholeMatch(of: /承認後に変更(?:します|する)[。.]?\s*/) != nil
+            }
+            return ["承認後に" + subject + change, subject + "承認後に" + change].contains { prefix in
+                clause.hasPrefix(prefix) && clause.dropFirst(prefix.count).wholeMatch(of: /変更(?:します|する)[。.]?\s*/) != nil
+            }
         },
         Example("\(topic)は\(first)か\(second)のどちらですか", [topic, first, second, "どちらですか"]),
         Example("\(topic)は\(first) じゃなくて\(second)です 別件は\(first)のままです", [topic, second, "別件", first, "まま"], ["じゃなくて"]) {
