@@ -40,7 +40,21 @@ extension FormattingInput {
     """
     static let literalSpans = "Wrap formulas and literal Markdown symbols in inline backticks, including expressions like `x**2 + y**2`."
 
-    package static func composition(_ words: String, field: WritingField, spellings: [String] = []) throws -> Self {
+    static func compositionCues(for locale: Locale?) -> String? {
+        switch locale?.language.languageCode {
+        case .japanese:
+            "「伝えて」「聞いて」は相手への本文にする。音声認識の区切りや同音語は文脈が明白な場合だけ直す。「月曜いや火曜ごめん木曜」は木曜だけ。実際の謝罪、引用の話者と発言、「まだ」「だけ」「再来週」を保つ。"
+        case .english:
+            "Turn 'tell them' or 'ask if' into a direct message. Drop hesitations and mid-correction apologies, not real apologies, refusals or quoted words. Keep relative dates and distinctions like 'not yet' and 'only'."
+        case .chinese:
+            locale?.language.script?.identifier == "Hant"
+                ? "把「幫我說」「問一下」寫成直接給對方的話。改口時只留最後的選擇，保留真正的道歉、引語、「還沒」「先別」和相對日期。中文預設用繁體。"
+                : "把‘帮我说’‘问一下’写成直接给对方的话。改口时只留最后的选择，保留真正的道歉、引语、‘还没’‘先别’和相对日期。中文默认用简体。"
+        default: nil
+        }
+    }
+
+    package static func composition(_ words: String, field: WritingField, locale: Locale?, spellings: [String] = []) throws -> Self {
         guard !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw VoiceError("文字起こしが空です。") }
         let destination = switch field {
         case .mail: "Concise email body with natural paragraphs. Avoid repeated apologies, extra commitments and unsolicited details. Omit the subject unless requested."
@@ -52,13 +66,26 @@ extension FormattingInput {
         case .notes: "Notes."
         case .unknown: "Infer the appropriate form from the speaker's request."
         }
+        let directions: String
+        if let cues = compositionCues(for: locale) {
+            directions = """
+            Write as the speaker, directly to the recipient. Apply writing directions silently. Never report an action or echo the request. For an already dictated message, just clean it up; do not answer it.
+            \(cues)
+            Keep who said or does what, negations, conditions, alternatives and exact IDs. Replace only the corrected part. For a change from A to B corrected to C, write A to C. Keep the object, recipient and time limits even when cancelling an action.
+            Follow the requested language, tone, exclusions and layout. For one sentence, join clauses with commas and use only one final punctuation mark. Do not add steps. Be concise. Never invent facts, reasons, commitments, approvals, dates, names, links, placeholders or signatures.
+            """
+        } else {
+            directions = """
+            発話をもとに、話者本人がそのまま使える簡潔な本文を書く。「伝えて」は受け手に向けた文に変え、作業完了を報告しない。
+            作文の指示がないときは口述を清書する。否定、条件、選択肢を保ち、言い直し「X いや Y」は Y だけ残す。
+            依頼の範囲を厳守する。例「来月で候補を聞く」→「来月のご都合はいかがですか。」
+            事情、約束、承認、宛名、署名、リンクを創作しない。説明や前置きは不要。
+            """
+        }
         var prompt = """
         Compose for this destination: \(destination)
         \(replyLanguage)
-        発話をもとに、話者本人がそのまま使える簡潔な本文を書く。「伝えて」は受け手に向けた文に変え、作業完了を報告しない。
-        作文の指示がないときは口述を清書する。否定、条件、選択肢を保ち、言い直し「X いや Y」は Y だけ残す。
-        依頼の範囲を厳守する。例「来月で候補を聞く」→「来月のご都合はいかがですか。」
-        事情、約束、承認、宛名、署名、リンクを創作しない。説明や前置きは不要。
+        \(directions)
         For formatting use only paragraphs, ## headings, - bullets, numbered lists, **bold** and inline backticks.
         \(literalSpans)
         """

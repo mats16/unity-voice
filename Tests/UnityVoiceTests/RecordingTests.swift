@@ -122,8 +122,11 @@ extension AppPreferenceTests {
         app.deepContext = true
         #expect(!app.sendSlackImages && app.approvedImageTarget == nil)
         app.deepContext = false
+        app.imageConsent = SlackImageTarget(app.configuredProvider(for: .dictate))
+        #expect(!app.sendSlackImages && app.approvedImageTarget == nil)
         app.sendSlackImages = true
         #expect(app.approvedImageTarget != nil && !app.deepContext)
+        #expect(app.approvedImageTarget?.model == "system.ai.gpt-6-2-sol")
         for mode in [Mode.dictate, .translate] {
             let run = try #require(app.makeRecordingRun(mode))
             #expect(run.mode == mode && run.imageTarget == nil && app.imageProvider(for: run) == nil)

@@ -278,8 +278,17 @@ struct SettingsView: View {
                     ChoiceMenu(title: "推論の強さ", selection: effort,
                                options: [("", "指定なし")] + ["none", "minimal", "low", "medium", "high"].map { ($0, $0) })
                 }
-            } else if let provider = app.configuredProvider {
-                Text(provider.model).font(.body.monospaced()).textSelection(.enabled)
+            } else if let provider = app.configuredProvider(for: .dictate) {
+                if let draft = app.configuredProvider(for: .compose), draft.model != provider.model {
+                    LabeledContent("音声入力・翻訳") {
+                        Text(provider.model).font(.body.monospaced()).textSelection(.enabled)
+                    }
+                    LabeledContent("AI 作文") {
+                        Text(draft.model).font(.body.monospaced()).textSelection(.enabled)
+                    }
+                } else {
+                    Text(provider.model).font(.body.monospaced()).textSelection(.enabled)
+                }
             }
         }.disabled(app.busy || app.loginBusy)
         privacy

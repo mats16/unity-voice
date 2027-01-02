@@ -136,7 +136,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
         restoreTask?.isCancelled == true && provider == .databricks && configured
     }
     var waitingForBrowser: Bool { signInTask != nil && databricksAttempt == nil }
-    var configured: Bool { configuredProvider != nil }
+    var configured: Bool { configuredProvider(for: .dictate) != nil }
     var privacyNote: String {
         let destination = configured ? provider.labels.service : "選択したサービス"
         let data = deepContext ? "文字起こし、処理の指示、画面から抽出した候補語" : "文字起こしと処理の指示"
@@ -181,12 +181,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
 
     override init() {
         let defaults = UserDefaults.standard
-        let model = defaults.string(forKey: "model")
-        let effort = defaults.string(forKey: "effort")
-        // Older versions saved only the edited field of the Luna/medium override.
-        let existing = model != nil || effort != nil || defaults.bool(forKey: "customDatabricks")
-        databricksModel = model ?? (existing ? "system.ai.gpt-6-luna" : DatabricksProvider.recommendedModel)
-        databricksEffort = effort ?? (existing ? "medium" : DatabricksProvider.recommendedEffort)
+        databricksModel = defaults.string(forKey: "model") ?? DatabricksProvider.recommendedModel
+        databricksEffort = defaults.string(forKey: "effort") ?? DatabricksProvider.recommendedEffort
         super.init()
     }
 
@@ -807,7 +803,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
     }
 
     func makeRecordingRun(_ mode: Mode) -> RecordingRun? {
-        guard let provider = configuredProvider else { return nil }
+        guard let provider = configuredProvider(for: mode) else { return nil }
         let target = mode == .translate ? Locale(identifier: targetLanguage) : nil
         var formatter = TranscriptFormatter(locale: Locale(identifier: language), target: target)
         let delivery: RecordingRun.Delivery = activeTour == nil
@@ -916,12 +912,14 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
                 result = try await run.formatter.format(words, using: run.provider, spellings: spellings)
             } else if let provider = imageProvider(for: run), let area = run.area,
                       let png = await run.destination?.threadPNG(in: area) {
-                result = try await provider.slackReply(words: words, threadPNG: png, fallbackField: run.formatter.field) {
+                result = try await provider.slackReply(words: words, locale: run.formatter.locale, threadPNG: png,
+                                                       fallbackField: run.formatter.field) {
                     CGPreflightScreenCaptureAccess() && self.imageProvider(for: run) != nil
                 }
             } else {
                 try Task.checkCancellation()
-                result = try await run.provider.complete(.composition(words, field: run.formatter.field, spellings: spellings))
+                result = try await run.provider.complete(.composition(words, field: run.formatter.field,
+                                                                       locale: run.formatter.locale, spellings: spellings))
             }
         } catch {
             guard !Task.isCancelled else { return }

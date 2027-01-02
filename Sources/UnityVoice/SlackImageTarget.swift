@@ -13,7 +13,7 @@ struct SlackImageTarget: Codable, Equatable {
 }
 
 extension App {
-    var imageTarget: SlackImageTarget? { SlackImageTarget(configuredProvider) }
+    var imageTarget: SlackImageTarget? { SlackImageTarget(configuredProvider(for: .compose)) }
 
     var sendSlackImages: Bool {
         get { imageConsent != nil && imageConsent == imageTarget }
