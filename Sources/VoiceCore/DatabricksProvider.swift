@@ -9,6 +9,9 @@ public struct DatabricksProvider: ModelProvider {
     public let model: String
     public let effort: String
     private var imageEffort: String?
+    package var allowServiceImprovement = false
+    package typealias RecordingTags = (mode: String, sourceLanguage: String, targetLanguage: String?, targetApp: String?)
+    package var recordingTags: RecordingTags?
 
     package static func recommendedComposition(workspace: Workspace) -> Self {
         var provider = Self(workspace: workspace, model: "system.ai.gpt-6-2-sol", effort: recommendedEffort)
@@ -65,11 +68,13 @@ public struct DatabricksProvider: ModelProvider {
         }
     }
 
+    typealias Request = (body: Data, serviceImprovementAllowed: Bool)
+
     public func complete(_ input: FormattingInput) async throws -> FormattingResult {
-        try await send(requestBody(for: input))
+        try await send((requestBody(for: input), allowServiceImprovement))
     }
 
-    func slackReplyBody(words: String, locale: Locale, threadPNG: Data) throws -> Data {
+    func slackReplyRequest(words: String, locale: Locale, threadPNG: Data) throws -> Request {
         guard !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               threadPNG.starts(with: [137, 80, 78, 71, 13, 10, 26, 10]) else {
             throw VoiceError("返信先の画像と発話を確認できません。")
@@ -84,7 +89,7 @@ public struct DatabricksProvider: ModelProvider {
         For exactly one remaining match, replace the reference with its exact name, ID or proposed day and time, even across languages. If missing, cut off or ambiguous, keep the reference in the reply language. Never guess or choose among options.
         \(FormattingInput.literalSpans)
         """, transcript: words)
-        return try requestBody(for: input, threadPNG: threadPNG)
+        return (body: try requestBody(for: input, threadPNG: threadPNG), serviceImprovementAllowed: false)
     }
 
     private struct StaleImage: Error {}
@@ -93,7 +98,7 @@ public struct DatabricksProvider: ModelProvider {
                             isCurrent: @MainActor @Sendable () -> Bool) async throws -> FormattingResult {
         try Task.checkCancellation()
         do {
-            return try await send(slackReplyBody(words: words, locale: locale, threadPNG: threadPNG)) {
+            return try await send(slackReplyRequest(words: words, locale: locale, threadPNG: threadPNG)) {
                 guard await isCurrent() else { throw StaleImage() }
             }
         } catch is StaleImage {
@@ -101,7 +106,7 @@ public struct DatabricksProvider: ModelProvider {
         }
     }
 
-    private func send(_ body: Data, beforeSend: () async throws -> Void = {}) async throws -> FormattingResult {
+    private func send(_ request: Request, beforeSend: () async throws -> Void = {}) async throws -> FormattingResult {
         try Task.checkCancellation()
         let matches = try await Workspace.connections().filter { $0.workspace.name == profile }
         try validateDestination(matches.map(\.workspace))
@@ -109,16 +114,24 @@ public struct DatabricksProvider: ModelProvider {
             throw VoiceError("Databricks のプロファイルを選び直してください。")
         }
         let data: Data
+        var gateway: FormattingResult.Gateway?
         if oauth {
-            data = try await DatabricksHTTP.post(workspace: workspace, body: body, token: workspace.accessToken,
-                                                 beforeSend: beforeSend)
+            let response = try await DatabricksHTTP.post(workspace: workspace, body: request.body, token: workspace.accessToken,
+                                                          allowServiceImprovement: request.serviceImprovementAllowed,
+                                                          recordingTags: recordingTags,
+                                                          beforeSend: beforeSend)
+            data = response.data
+            gateway = (response.requestID, request.serviceImprovementAllowed)
         } else {
             data = try await DatabricksCLI.run(["api", "post", "/ai-gateway/mlflow/v1/responses",
-                                                "--profile", profile, "--json", "@/dev/stdin"], body: body, host: workspace.host,
+                                                "--profile", profile, "--json", "@/dev/stdin"], body: request.body, host: workspace.host,
                                                beforeSend: beforeSend)
         }
         try Task.checkCancellation()
-        do { return try FormattingResult(responsesData: data) }
-        catch is DecodingError { throw VoiceError("Databricks の応答を読み取れませんでした。") }
+        do {
+            var result = try FormattingResult(responsesData: data)
+            result.gateway = gateway
+            return result
+        } catch is DecodingError { throw VoiceError("Databricks の応答を読み取れませんでした。") }
     }
 }

@@ -123,7 +123,7 @@ func compareContext() async throws {
                 try provider.validateDestination(await Workspace.profiles())
                 let request = try JSONSerialization.data(withJSONObject: body)
                 let send = clock.now
-                let data = try await DatabricksHTTP.post(workspace: workspace, body: request, token: workspace.accessToken)
+                let data = try await DatabricksHTTP.post(workspace: workspace, body: request, token: workspace.accessToken).data
                 let result = try FormattingResult(responsesData: data)
                 let gateway = ms(send)
                 let output = result.text

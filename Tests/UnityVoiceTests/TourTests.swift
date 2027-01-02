@@ -470,6 +470,24 @@ struct AppPreferenceTests {
         }
     }
 
+    @Test func recordingKeepsGatewayMetadataWithTheReply() async throws {
+        struct Reply: ModelProvider {
+            let model = "test"
+            func complete(_ input: FormattingInput) throws -> FormattingResult {
+                var response = try FormattingResult(text: "応答")
+                response.gateway = ("successful", true)
+                return response
+            }
+        }
+        _ = NSApplication.shared
+        let app = UnityVoice.App()
+        let run = RecordingRun(provider: Reply(), formatter: TranscriptFormatter(), delivery: .external(nil), mode: .compose)
+        try await app.finishRecording(run, words: "依頼")
+        let item = try #require(app.history.latest)
+        #expect(item.gatewayRequestId == "successful" && item.serviceImprovementAllowed == true)
+        #expect(item.flaggedAt == nil)
+    }
+
     @Test func recordingKeepsDictionarySnapshotAndHonorsRetention() async throws {
         _ = NSApplication.shared
         let defaults = UserDefaults.standard
@@ -527,6 +545,31 @@ struct AppPreferenceTests {
         #expect(manual.customDatabricks && manual.databricksModel == "system.ai.glm-5-3-flash" && manual.databricksEffort == "low")
     }
 
+    @Test func serviceImprovementRequiresPermission() throws {
+        _ = NSApplication.shared
+        let defaults = UserDefaults.standard
+        let saved = ["allowServiceImprovement", "provider", "workspace", "customDatabricks"]
+            .map { ($0, defaults.object(forKey: $0)) }
+        defer { for (key, value) in saved { defaults.set(value, forKey: key) } }
+        defaults.removeObject(forKey: "allowServiceImprovement")
+        let app = UnityVoice.App()
+        #expect(!app.allowServiceImprovement)
+        app.provider = .databricks
+        app.cliState = .ready
+        app.databricksRoute = .account
+        app.connections = [(Workspace(name: "demo", host: "https://demo.cloud.databricks.com"), true)]
+        app.selectedWorkspace = app.profiles[0]
+        app.customDatabricks = false
+        for allowed in [true, false] {
+            app.allowServiceImprovement = allowed
+            #expect(UnityVoice.App().allowServiceImprovement == allowed)
+            for mode in [Mode.dictate, .translate, .compose] {
+                let service = try #require(app.configuredProvider(for: mode) as? DatabricksProvider)
+                #expect(service.allowServiceImprovement == allowed)
+            }
+        }
+    }
+
     @Test func developerOverridesAreOptInAndIndependent() throws {
         _ = NSApplication.shared
         let app = UnityVoice.App()
@@ -551,7 +594,7 @@ struct AppPreferenceTests {
             let words = "その時間でお願いします"
             let locale = Locale(identifier: "ja_JP")
             let data = image
-                ? try provider.slackReplyBody(words: words, locale: locale, threadPNG: Data([137, 80, 78, 71, 13, 10, 26, 10]))
+                ? try provider.slackReplyRequest(words: words, locale: locale, threadPNG: Data([137, 80, 78, 71, 13, 10, 26, 10])).body
                 : try provider.requestBody(for: .composition(words, field: .thread, locale: locale))
             let request = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
             return (request["reasoning"] as? [String: String])?["effort"]
@@ -793,7 +836,7 @@ struct AppPreferenceTests {
         for item in [
             HistoryItem(mode: .translate, raw: "来週の火曜、じゃなくて、水曜の午後は空いていますか？",
                         output: "Are you free next Wednesday afternoon?"),
-            HistoryItem(mode: .dictate, raw: "あのー佐藤さんに資料を共有してください", output: "佐藤さんに資料を共有してください。"),
+            HistoryItem(mode: .dictate, raw: "あのー佐藤さんに資料を共有してください", output: "佐藤さんに資料を共有してください。", flaggedAt: .now),
             HistoryItem(mode: .dictate, raw: "打ち合わせの件です", output: "来週の打ち合わせについて、候補の日時をいくつかお送りします。ご都合のよい時間を金曜日までにお知らせください。"),
             HistoryItem(date: Date().addingTimeInterval(-86400), mode: .dictate, raw: "明日の打ち合わせは、4時からお願いします。", output: nil)
         ].reversed() { app.history.record(item, needsCopy: false) }

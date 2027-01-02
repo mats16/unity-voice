@@ -22,6 +22,9 @@ struct HistoryItem: Identifiable, Codable {
     let raw: String
     let output: String?
     var html: String?
+    var gatewayRequestId: String?
+    var serviceImprovementAllowed: Bool?
+    var flaggedAt: Date?
     var text: String { output ?? raw }
     var hasDistinctOriginal: Bool { text != raw || html != nil }
 

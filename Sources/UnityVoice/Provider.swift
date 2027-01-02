@@ -35,13 +35,17 @@ extension App {
         switch provider {
         case .databricks:
             guard cliState == .ready, let selectedWorkspace else { return nil }
+            var service: DatabricksProvider
             if mode == .compose && !customDatabricks {
-                return DatabricksProvider.recommendedComposition(workspace: selectedWorkspace)
+                service = .recommendedComposition(workspace: selectedWorkspace)
+            } else {
+                service = DatabricksProvider(workspace: selectedWorkspace,
+                                             model: customDatabricks ? databricksModel.trimmingCharacters(in: .whitespacesAndNewlines)
+                                                                      : DatabricksProvider.recommendedModel,
+                                             effort: customDatabricks ? databricksEffort : DatabricksProvider.recommendedEffort)
             }
-            return DatabricksProvider(workspace: selectedWorkspace,
-                                      model: customDatabricks ? databricksModel.trimmingCharacters(in: .whitespacesAndNewlines)
-                                                               : DatabricksProvider.recommendedModel,
-                                      effort: customDatabricks ? databricksEffort : DatabricksProvider.recommendedEffort)
+            service.allowServiceImprovement = allowServiceImprovement
+            return service
         case .chatGPT:
             guard let chatGPT else { return nil }
             let defaults = ChatGPTProvider.defaults(for: chatGPT)

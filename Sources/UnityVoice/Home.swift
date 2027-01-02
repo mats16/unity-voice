@@ -276,6 +276,7 @@ private struct HistoryRow: View {
     let item: HistoryItem
     private let hovered = State(initialValue: false)
     private let showRaw = State(initialValue: false)
+    private let flagSaveFailed = State(initialValue: false)
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -299,6 +300,22 @@ private struct HistoryRow: View {
             }
             .padding(.vertical, 5).frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
             HStack(spacing: 6) {
+                if item.output != nil, app.history.recovery?.id != item.id, !app.history.unsaved.contains(item.id) {
+                    let flagged = item.flaggedAt != nil
+                    let title = flagged ? "フラグを外す" : "フラグを付ける"
+                    Button {
+                        do { try app.history.toggleFlag(item.id) }
+                        catch { flagSaveFailed.wrappedValue = true }
+                    } label: {
+                        Image(systemName: flagged ? "flag.fill" : "flag")
+                            .foregroundStyle(flagged ? Color.orange : Color.secondary)
+                            .frame(width: 30, height: 30).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).accessibilityLabel(title).help(title)
+                    .alert("フラグを保存できませんでした。", isPresented: flagSaveFailed.projectedValue) {
+                        Button("OK", role: .cancel) {}
+                    }
+                }
                 CopyIcon(visible: hovered.wrappedValue || app.history.recovery?.id == item.id) { app.copyResult(item) }
                 Menu("その他", systemImage: "ellipsis") {
                     if item.text != item.raw {

@@ -11,8 +11,10 @@ enum DatabricksHTTP {
     }()
 
     static func post(workspace: Workspace, body: Data, token: (String?) async throws -> String,
+                     allowServiceImprovement: Bool = false,
+                     recordingTags: DatabricksProvider.RecordingTags? = nil,
                      session: URLSession = DatabricksHTTP.session,
-                     beforeSend: () async throws -> Void = {}) async throws -> Data {
+                     beforeSend: () async throws -> Void = {}) async throws -> (data: Data, requestID: String?) {
         let (host, id) = try Workspace.destination(workspace.host)
         let origin = "https://" + host
         guard let url = URL(string: origin + "/ai-gateway/mlflow/v1/responses") else {
@@ -23,6 +25,20 @@ enum DatabricksHTTP {
         request.httpBody = body
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue(id, forHTTPHeaderField: "X-Databricks-Workspace-Id")
+        request.setValue("Univo", forHTTPHeaderField: "User-Agent")
+        var tags = ["app": "univo", "service_improvement_opt_out": String(!allowServiceImprovement)]
+        tags["mode"] = recordingTags?.mode
+        tags["source_language"] = recordingTags?.sourceLanguage
+        tags["target_language"] = recordingTags?.targetLanguage
+        if allowServiceImprovement, let name = recordingTags?.targetApp, !name.isEmpty, name.utf8.count <= 128,
+           name.rangeOfCharacter(from: .controlCharacters) == nil {
+            tags["target_app"] = name
+        }
+        let json = String(decoding: try JSONEncoder().encode(tags), as: UTF8.self)
+        let header = json.utf16.map { unit in
+            unit < 127 ? String(UnicodeScalar(UInt8(unit))) : String(format: "\\u%04X", unit)
+        }.joined()
+        request.setValue(header, forHTTPHeaderField: "Databricks-Ai-Gateway-Request-Tags")
 
         var rejected: String?
         while true {
@@ -39,7 +55,8 @@ enum DatabricksHTTP {
                 }
             }
             try check(http)
-            return data
+            let requestID = http.value(forHTTPHeaderField: "x-request-id")?.trimmingCharacters(in: .whitespacesAndNewlines)
+            return (data, requestID?.isEmpty == false ? requestID : nil)
         }
     }
 
