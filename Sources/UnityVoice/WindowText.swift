@@ -1,4 +1,5 @@
 import AppKit
+import NaturalLanguage
 import ScreenCaptureKit
 import Vision
 
@@ -76,16 +77,30 @@ final class ScreenContext {
 
     nonisolated static func terms(in lines: [String]) -> [String] {
         var result: [String] = []
+        let tokenizer = NLTokenizer(unit: .word)
+        tokenizer.setLanguage(.japanese)
         for line in lines.prefix(150) {
             guard !line.contains("@"), !line.contains("://"),
                   !line.contains(/(?i)password|secret|bearer|token|api[ _-]?key|パスワード|認証コード/) else { continue }
-            for match in line.prefix(400).matches(of: /[A-Za-z][A-Za-z0-9_]+|[\p{Han}々]{2,12}(?=さん|様|先生|氏)|[ァ-ヶー]{3,}/) {
-                var word = String(match.output)
-                if word.wholeMatch(of: /[\p{Han}々]+/) != nil, let name = Spelling.name(in: match.output) {
-                    word = String(name.word)
+            let prefix = String(line.prefix(400))
+            var candidates = prefix.matches(of: /[\p{Latin}\p{Nd}_＿]+|[ァ-ヶー]{3,}/).map(\.output)
+            if prefix.contains(/さん|様|先生|氏/) {
+                tokenizer.string = prefix
+                let tokens = tokenizer.tokens(for: prefix.startIndex..<prefix.endIndex)
+                for (range, title) in zip(tokens, tokens.dropFirst()) where range.upperBound == title.lowerBound {
+                    let word = prefix[range]
+                    if word.wholeMatch(of: /[\p{Han}々]{2,12}/) != nil,
+                       prefix[title].wholeMatch(of: /さん|様|先生|氏/) != nil {
+                        candidates.append(word)
+                    }
                 }
+            }
+            for candidate in candidates.sorted(by: { $0.startIndex < $1.startIndex }) {
+                if candidate.endIndex == prefix.endIndex && line.utf8.count > prefix.utf8.count { continue }
+                let word = String(candidate)
                 guard word.count <= 36, !result.contains(word) else { continue }
-                if word.first?.isASCII == true {
+                if word.first?.isIdentifier == true {
+                    guard word.wholeMatch(of: /[A-Za-z][A-Za-z0-9_]+/) != nil else { continue }
                     guard word.contains(where: \.isUppercase) || word.contains("_"),
                           !word.contains(where: \.isNumber) || word.wholeMatch(of: /[A-Za-z_]+[vV][0-9]{1,2}/) != nil else { continue }
                 }

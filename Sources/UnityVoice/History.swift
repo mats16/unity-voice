@@ -33,86 +33,137 @@ enum Retention: String, CaseIterable {
 final class History {
     private(set) var items: [HistoryItem] = []
     private(set) var retention = Retention.week
-    private(set) var warning: String?
+    private var storageWarning: String?
+    private(set) var unsaved = Set<UUID>()
+    private var failedDeletes = Set<UUID>()
+    var warning: String? {
+        if !pendingDeletion.isEmpty { return "期限切れの履歴を削除できませんでした。再試行が成功するまで「保存しない」のみ選べます。" }
+        if !failedDeletes.isEmpty { return "履歴を削除できませんでした。もう一度お試しください。" }
+        if let storageWarning { return storageWarning }
+        if !unsaved.isEmpty { return "履歴に未保存の結果が\(unsaved.count)件あります。終了前にコピーしてください。" }
+        return nil
+    }
+    private(set) var lastRecordedID: UUID?
     var recovery: HistoryItem?
+    var latest: HistoryItem? { recovery ?? items.first }
+    private var unresolved: [HistoryItem]?
     @ObservationIgnored private var database: HistoryDatabase?
     @ObservationIgnored private var defaults: UserDefaults?
     @ObservationIgnored private var timer: Task<Void, Never>?
-    @ObservationIgnored private var pendingDeletion = Set<UUID>()
+    private var pendingDeletion = Set<UUID>()
+    @ObservationIgnored private var retryDelay: TimeInterval = 1
 
     func open(directory: URL, defaults: UserDefaults, now: Date = .now) {
         self.defaults = defaults
-        if let saved = defaults.string(forKey: "historyRetention") {
-            guard let policy = Retention(rawValue: saved) else {
-                retention = .off
-                warning = "保持期間を読み取れないため、保存済みの履歴を変更せずに保存を停止しました。"
-                return
-            }
-            retention = policy
-        }
+        let saved = defaults.object(forKey: "historyRetention")
+        let policy = saved == nil ? .week : (saved as? String).flatMap(Retention.init(rawValue:))
+        retention = policy ?? .off
         do {
             let db = try HistoryDatabase(directory: directory)
             database = db
+            if policy == nil {
+                unresolved = try db.read()
+                storageWarning = "保持期間が不明です。履歴の保存を停止しました。保持期間を選び直してください。"
+                return
+            }
             if retention == .off { try db.clear() }
             else { items = try db.read() }
             prune(now: now)
         } catch {
             database = nil
-            warning = "履歴を開けませんでした。保存済みの履歴は削除できず、新しい結果は終了時に消えます。"
+            storageWarning = "履歴を開けないため「保存しない」のみ選べます。新しい結果は終了時に消えます。"
         }
     }
 
-    func record(_ item: HistoryItem, needsCopy: Bool) {
+    func record(_ item: HistoryItem?, needsCopy: Bool) {
         recovery = nil
+        guard let item else { return }
         guard retention != .off else {
-            if needsCopy { recovery = item }
+            if needsCopy {
+                recovery = item
+                lastRecordedID = item.id
+            }
             return
         }
+        lastRecordedID = item.id
         items.insert(item, at: 0)
-        do { try database?.insert(item) }
-        catch { warning = "結果を保存できませんでした。終了前にコピーしてください。" }
+        if defaults != nil, (try? database?.insert(item)) == nil { unsaved.insert(item.id) }
         prune()
     }
 
-    func expired(under policy: Retention, now: Date = .now) -> [HistoryItem] {
+    struct Confirmation: Equatable {
+        let policy: Retention
+        let ids: Set<UUID>
+        let unknownStoredRows: Bool
+    }
+
+    func deletions(under policy: Retention, now: Date = .now) -> Confirmation {
+        let rows = expired(under: policy, in: unresolved ?? items, now: now)
+        return Confirmation(policy: policy, ids: Set(rows.map(\.id)),
+                            unknownStoredRows: policy == .off && defaults != nil && database == nil)
+    }
+
+    private func expired(under policy: Retention, in items: [HistoryItem], now: Date = .now) -> [HistoryItem] {
         guard policy != .forever else { return [] }
         return items.filter { (policy.expiry(of: $0.date) ?? .distantFuture) <= now }
     }
 
-    func setRetention(_ policy: Retention, now: Date = .now) {
-        guard policy != retention else { return }
+    var availableRetentions: [Retention] {
+        if !pendingDeletion.isEmpty || (defaults != nil && database == nil) { return [.off] }
+        return Retention.allCases
+    }
+
+    @discardableResult
+    func setRetention(_ policy: Retention, confirmed: Confirmation? = nil, now: Date = .now) -> Confirmation? {
         prune(now: now)
-        if policy != .off && (!pendingDeletion.isEmpty || (defaults != nil && database == nil)) { return }
+        guard availableRetentions.contains(policy) else { return nil }
+        let change = deletions(under: policy, now: now)
+        if (change.unknownStoredRows || !change.ids.isEmpty) && change != confirmed { return change }
+        if let unresolved {
+            items = unresolved
+            self.unresolved = nil
+            storageWarning = nil
+        }
         retention = policy
         defaults?.set(policy.rawValue, forKey: "historyRetention")
-        recovery = nil
         prune(now: now)
+        return nil
     }
 
     func delete(_ item: HistoryItem) {
         do {
-            try database?.delete([item.id])
+            if unsaved.remove(item.id) == nil { try database?.delete([item.id]) }
+            failedDeletes.remove(item.id)
             items.removeAll { $0.id == item.id }
             scheduleExpiry()
-        } catch { warning = "履歴を削除できませんでした。もう一度お試しください。" }
+        } catch { failedDeletes.insert(item.id) }
     }
 
     func prune(now: Date = .now) {
-        for item in expired(under: retention, now: now) { pendingDeletion.insert(item.id) }
+        let expiredIDs = Set(expired(under: retention, in: items, now: now).map(\.id))
+        pendingDeletion.formUnion(expiredIDs.subtracting(unsaved))
+        unsaved.subtract(expiredIDs)
+        if !expiredIDs.isEmpty { items.removeAll { expiredIDs.contains($0.id) } }
         if !pendingDeletion.isEmpty {
-            items.removeAll { pendingDeletion.contains($0.id) }
             do {
                 try database?.delete(pendingDeletion)
+                failedDeletes.subtract(pendingDeletion)
                 pendingDeletion.removeAll()
-            } catch { warning = "期限切れの履歴を Mac から削除できませんでした。期間を延長する前に再試行してください。" }
+                retryDelay = 1
+            } catch {
+                scheduleExpiry()
+                retryDelay = min(60, retryDelay * 2)
+                return
+            }
         }
         scheduleExpiry()
     }
 
     private func scheduleExpiry() {
         timer?.cancel()
-        guard retention != .forever,
-              let date = items.lazy.compactMap({ self.retention.expiry(of: $0.date) }).min() else { return }
+        let next = items.lazy.compactMap { self.retention.expiry(of: $0.date) }.min()
+        let retry = pendingDeletion.isEmpty ? nil : Date.now.addingTimeInterval(retryDelay)
+        guard let date = [next, retry].compactMap({ $0 }).min() else { return }
         timer = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(max(0, date.timeIntervalSinceNow))) }
             catch { return }

@@ -7,12 +7,34 @@ import VoiceCore
 
 @main @MainActor @Observable
 final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate, SPUUpdaterDelegate {
+    static let historyDomain = "local.unity-voice.mac"
+    private static let support = URL.applicationSupportDirectory.appending(path: "univo")
+
+    static func acquireInstanceLock(in directory: URL) throws -> FileHandle? {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
+                                                attributes: [.posixPermissions: 0o700])
+        let path = directory.appending(path: "instance.lock").path
+        let fd = Darwin.open(path, O_CREAT | O_RDWR | O_EXLOCK | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW, 0o600)
+        if fd >= 0 { return FileHandle(fileDescriptor: fd, closeOnDealloc: true) }
+        if errno == EWOULDBLOCK { return nil }
+        throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+    }
+
     static func main() {
         let app = NSApplication.shared
+        // Hold the lock before loading preferences or the history snapshot.
+        let lock: FileHandle
+        do {
+            guard let handle = try acquireInstanceLock(in: support) else { return }
+            lock = handle
+        } catch {
+            NSAlert(error: error).runModal()
+            return
+        }
         let delegate = App()
         app.delegate = delegate
         app.setActivationPolicy(.accessory)
-        withExtendedLifetime(delegate) { app.run() }
+        withExtendedLifetime((delegate, lock)) { app.run() }
     }
 
     private(set) var phase = RecordingPhase.idle {
@@ -44,6 +66,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
         }
     }
     var pane = Pane.home
+    var dictionaryDraft: DictionaryView.Draft?
     var preferences: Preferences?
     var tour: TourStep? {
         didSet { preferences = nil; message = ""; practiceText = ""; updateMenu() }
@@ -204,7 +227,15 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
     }()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        history.open(directory: URL.applicationSupportDirectory.appending(path: "univo/History"), defaults: .standard)
+        // The SwiftPM executable and the bundle share one database and retention policy.
+        guard let defaults = Bundle.main.bundleIdentifier == Self.historyDomain ? UserDefaults.standard : UserDefaults(suiteName: Self.historyDomain) else {
+            let alert = NSAlert()
+            alert.messageText = "履歴の保存設定を読み込めませんでした。"
+            alert.runModal()
+            NSApp.terminate(nil)
+            return
+        }
+        history.open(directory: Self.support.appending(path: "History"), defaults: defaults)
         screenAllowed = deepContext && CGPreflightScreenCaptureAccess()
         let edit = NSMenu(title: "編集")
         for (title, action, key) in [("カット", #selector(NSText.cut(_:)), "x"),
@@ -576,7 +607,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
             }
         }
         discard.isHidden = !phase.canCancel
-        copy.isEnabled = !history.items.isEmpty
+        copy.isEnabled = history.latest != nil
         if busy {
             hud.setContentSize(RecordingView.size(for: phase.target))
             if let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main {
@@ -659,7 +690,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
 
     @objc func copyLatest() {
         history.prune()
-        if let latest = history.items.first { copyText(latest.text) }
+        if let latest = history.latest { copyText(latest.text) }
     }
     func copyText(_ text: String) {
         NSPasteboard.general.clearContents()
@@ -827,7 +858,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
                 }
                 try Task.checkCancellation()
                 phase = .inserting(run)
-                let text = Spelling(dictionary: run.dictionary, terms: spellings).apply(to: result.text, spoken: words)
+                let text = Spelling(dictionary: run.dictionary).apply(to: result.text)
                 await deliver(run, words: words, output: text)
                 try Task.checkCancellation()
                 phase = .idle
@@ -838,6 +869,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
     func deliver(_ run: RecordingRun, words: String, output: String?) async {
         switch run.delivery {
         case let .practice(target):
+            history.record(nil, needsCopy: false)
             guard let output else { return }
             if target?.insert(output) != true {
                 message = "入力先が変わったため、練習欄に入力しませんでした。"

@@ -3,6 +3,7 @@ import VoiceCore
 
 struct SettingsView: View {
     @Bindable var app: App
+    private let dictionarySearch = State(initialValue: "")
     private let hovered = State<String?>(initialValue: nil)
 
     var body: some View {
@@ -32,12 +33,13 @@ struct SettingsView: View {
                                 switch app.pane {
                                 case .home: HomeView(app: app)
                                 case .history: HistoryView(app: app)
-                                case .dictionary: DictionaryView(app: app)
+                                case .dictionary: DictionaryView(app: app, search: dictionarySearch.projectedValue)
                                 }
                             }.padding(.horizontal, 2).padding(.bottom, 24)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         }
                         .background(Color(nsColor: .textBackgroundColor))
+                        .id(app.pane == .history ? app.history.lastRecordedID : nil)
                         .id(app.pane)
                         if app.preferences == nil { notice }
                     }
@@ -59,6 +61,9 @@ struct SettingsView: View {
         }
         .frame(width: 940, height: 640)
         .ignoresSafeArea()
+        .sheet(item: $app.dictionaryDraft) { entry in
+            DictionaryView.Editor(app: app, draft: State(initialValue: entry)) { dictionarySearch.wrappedValue = "" }
+        }
         .alert("ChatGPT プランを使用します", isPresented: $app.confirmPlan) {
             Button("確認しました") { UserDefaults.standard.set(true, forKey: "chatGPTPlanConfirmed") }
         } message: {
@@ -366,6 +371,7 @@ struct ChoiceMenu<Value: Hashable>: View {
         .disabled(options.isEmpty)
         .popover(isPresented: open.projectedValue) {
             ScrollViewReader { proxy in
+                let ids = options.map(\.id).filter { $0 != unavailable }
                 ScrollView {
                     VStack(spacing: 0) {
                         ForEach(options, id: \.id) { option in
@@ -391,10 +397,10 @@ struct ChoiceMenu<Value: Hashable>: View {
                 .scrollBounceBehavior(.basedOnSize)
                 .frame(width: width, height: CGFloat(min(9, options.count)) * 36).padding(6)
                 .focusable(true, interactions: .edit).focusEffectDisabled().focused($listFocused)
-                .onAppear {
-                    listFocused = true
-                    highlighted.wrappedValue = options.first { $0.id == selection && $0.id != unavailable }?.id
-                        ?? options.first { $0.id != unavailable }?.id
+                .onAppear { listFocused = true }
+                .onChange(of: ids, initial: true) { previous, current in
+                    if previous != current, let id = highlighted.wrappedValue, current.contains(id) { return }
+                    highlighted.wrappedValue = current.contains(selection) ? selection : current.first
                     if let id = highlighted.wrappedValue { proxy.scrollTo(id, anchor: .center) }
                 }
                 .onKeyPress(keys: [.upArrow, .downArrow, .return, .space]) { key in
@@ -403,7 +409,6 @@ struct ChoiceMenu<Value: Hashable>: View {
                         choose(id)
                         return .handled
                     }
-                    let ids = options.map(\.id).filter { $0 != unavailable }
                     guard let index = ids.firstIndex(of: id) else { return .ignored }
                     let next = index + (key.key == .upArrow ? -1 : 1)
                     if ids.indices.contains(next) {

@@ -144,7 +144,9 @@ struct AppPreferenceTests {
         }
         #expect((practice.provider as? DatabricksProvider)?.expectedHost == workspace.host)
         #expect(practice.formatter.target?.identifier == app.targetLanguage)
+        app.history.recovery = HistoryItem(mode: .dictate, raw: "一時結果", output: nil)
         await app.deliver(practice, words: "こんにちは", output: "Hello")
+        #expect(app.history.recovery == nil && app.history.items.count == 1)
         #expect(editor.string == "前Hello後")
         #expect(editor.selectedRange() == NSRange(location: 6, length: 0))
         let next = try #require(app.makeRecordingRun(.translate))
@@ -369,11 +371,13 @@ struct AppPreferenceTests {
         let app = UnityVoice.App()
         let defaults = UserDefaults.standard
         let previous = defaults.string(forKey: "provider")
+        let effort = defaults.object(forKey: "chatGPTEffort")
         let model = defaults.string(forKey: "chatGPTModel")
         let databricksModel = defaults.string(forKey: "model")
         let workspace = defaults.data(forKey: "workspace")
         defer {
             defaults.set(previous, forKey: "provider")
+            defaults.set(effort, forKey: "chatGPTEffort")
             defaults.set(model, forKey: "chatGPTModel")
             defaults.set(databricksModel, forKey: "model")
             defaults.set(workspace, forKey: "workspace")
@@ -476,7 +480,7 @@ struct AppPreferenceTests {
         #expect(run.dictionary["ゆにぼ"] == "univo")
         for i in 1...23 { await app.deliver(run, words: String(i), output: nil) }
         #expect(app.history.items.count == 23 && app.history.items.first?.text == "23")
-        app.history.setRetention(.off)
+        app.history.setRetention(.off, confirmed: app.history.deletions(under: .off))
         await app.deliver(run, words: "未整文", output: nil)
         #expect(app.history.items.isEmpty && app.history.recovery?.text == "未整文")
         app.windowWillClose(Notification(name: NSWindow.willCloseNotification))
@@ -535,7 +539,8 @@ struct AppPreferenceTests {
         let choices = (1...9).map { "会議室 \($0)" } + [selected, "未接続", "ヘッドセット"]
         let picker = ChoiceMenu(title: "使用するマイク", selection: Binding(get: { selected }, set: { selected = $0 }),
                                 options: choices.map { ($0, $0) }, unavailable: "未接続")
-        let window = NSWindow(contentViewController: NSHostingController(rootView: picker.padding(40)))
+        let controller = NSHostingController(rootView: picker.padding(40))
+        let window = NSWindow(contentViewController: controller)
         window.isReleasedWhenClosed = false
         defer { window.close() }
         window.center()
@@ -557,15 +562,22 @@ struct AppPreferenceTests {
         content.cacheDisplay(in: content.bounds, to: bitmap)
         let data = try #require(bitmap.representation(using: .png, properties: [:]))
         try data.write(to: URL(filePath: dir).appending(path: "choice-menu.png"))
-        for (code, key) in [(125, "\u{f701}"), (36, "\r")] {
-            let event = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: code == 125 ? [.function, .numericPad] : [],
+        for (code, key) in [(125, "\u{f701}"), (126, "\u{f700}"), (36, "\r")] {
+            let event = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: code == 36 ? [] : [.function, .numericPad],
                 timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: popup.windowNumber,
                 context: nil, characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: UInt16(code)))
             popup.sendEvent(event)
             try await Task.sleep(for: .milliseconds(200))
-            if code == 125 { #expect(selected == "内蔵マイク") }
+            if code == 125 {
+                #expect(selected == "内蔵マイク")
+                let disconnected = ChoiceMenu(title: "使用するマイク", selection: picker.$selection,
+                                              options: Array(picker.options.dropLast()), unavailable: "未接続")
+                controller.rootView = disconnected.padding(40)
+                try await Task.sleep(for: .milliseconds(300))
+                #expect(popup.isVisible)
+            }
         }
-        #expect(selected == "ヘッドセット")
+        #expect(selected == "会議室 9")
     }
 
     @Test(.enabled(if: ProcessInfo.processInfo.environment["VOICE_UI_DIR"] != nil))
@@ -731,6 +743,18 @@ struct AppPreferenceTests {
         try await snapshot("dictionary-empty")
         app.dictionary = ["ユニティボイス": "Unity Voice", "データブリックス": "Databricks", "ディープコンテキスト": "Deep Context"]
         try await snapshot("dictionary")
+        app.dictionaryDraft = DictionaryView.Draft(original: nil, word: "編集中")
+        try await Task.sleep(for: .milliseconds(450))
+        let editor = try #require(window.attachedSheet)
+        let run = try #require(app.makeRecordingRun(.dictate))
+        let unavailable = RecordingRun(provider: run.provider, formatter: run.formatter, delivery: .external(nil))
+        await app.deliver(unavailable, words: "原文", output: nil)
+        try await Task.sleep(for: .milliseconds(450))
+        #expect(app.pane == .history && window.attachedSheet === editor && app.dictionaryDraft?.word == "編集中")
+        app.dictionaryDraft = nil
+        try await Task.sleep(for: .milliseconds(450))
+        app.history.delete(try #require(app.history.latest))
+        app.pane = .dictionary
         app.presentPreferences(.general)
         try await snapshot("settings-over-dictionary")
         app.dismissPreferences()
@@ -740,7 +764,7 @@ struct AppPreferenceTests {
         try await snapshot("home-dark")
         window.appearance = NSAppearance(named: .aqua)
         app.pane = .history
-        app.history.setRetention(.off)
+        app.history.setRetention(.off, confirmed: app.history.deletions(under: .off))
         try await snapshot("history-off")
         app.history.record(HistoryItem(mode: .dictate, raw: "来週の予定を確認します。", output: nil), needsCopy: true)
         try await snapshot("history-recovery")

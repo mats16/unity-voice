@@ -2,29 +2,31 @@ import SwiftUI
 
 struct DictionaryView: View {
     let app: App
-    private let search = State(initialValue: "")
-    private struct Draft: Identifiable {
+    @Binding var search: String
+    struct Draft: Identifiable {
         var id: String { original ?? "" }
         let original: String?
         var word: String
         var reading: String
+
+        init(original: String?, word: String) {
+            self.original = original
+            self.word = word
+            reading = original == word ? "" : (original ?? "")
+        }
     }
-    private let draft = State<Draft?>(initialValue: nil)
 
     var body: some View {
         HStack {
             HStack {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("単語や読みを検索", text: search.projectedValue).textFieldStyle(.plain)
+                TextField("単語や読みを検索", text: $search).textFieldStyle(.plain)
             }.padding(10).frame(width: 240).background(.primary.opacity(0.045), in: Capsule())
             Spacer()
             Button("新しい単語", systemImage: "plus") { edit(nil) }.buttonStyle(ContinueButton())
-                .sheet(item: draft.projectedValue) { entry in
-                    Editor(app: app, draft: State(initialValue: entry)) { search.wrappedValue = "" }
-                }
+
         }
         Text("登録した読みを、整文・翻訳のあとにこの Mac で指定の表記に置き換えます。").foregroundStyle(.secondary)
-        let search = search.wrappedValue
         let keys = app.dictionary.keys.filter {
             search.isEmpty || $0.localizedCaseInsensitiveContains(search) || app.dictionary[$0]?.localizedCaseInsensitiveContains(search) == true
         }.sorted()
@@ -52,10 +54,10 @@ struct DictionaryView: View {
     }
 
     private func edit(_ key: String?) {
-        draft.wrappedValue = Draft(original: key, word: key.flatMap { app.dictionary[$0] } ?? "", reading: key ?? "")
+        app.dictionaryDraft = Draft(original: key, word: key.flatMap { app.dictionary[$0] } ?? "")
     }
 
-    private struct Editor: View {
+    struct Editor: View {
         let app: App
         let draft: State<Draft>
         let saved: () -> Void

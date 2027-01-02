@@ -14,7 +14,6 @@ struct HistoryItem: Identifiable, Codable {
     let raw: String
     let output: String?
     var text: String { output ?? raw }
-    var title: String { output == nil ? "文字起こし" : mode.title }
 }
 
 struct RecordingRun {

@@ -92,7 +92,6 @@ func compareContext() async throws {
         let t = clock.now
         let lines = await Destination.lines(in: image)
         let hints = ScreenContext.terms(in: lines)
-        let spelling = Spelling(terms: hints)
         let ocr = ms(t)
         let encode = clock.now
         let png = try #require(bitmap.representation(using: .png, properties: [:]))
@@ -126,11 +125,9 @@ func compareContext() async throws {
                 let data = try await DatabricksHTTP.post(workspace: workspace, body: request, token: workspace.accessToken)
                 let result = try FormattingResult(responsesData: data)
                 let gateway = ms(send)
-                for label in arm == "base" ? ["base", "local"] : arm == "terms" ? ["terms", "hybrid"] : [arm] {
-                    let output = label == "local" || label == "hybrid" ? spelling.apply(to: result.text, spoken: words) : result.text
-                    let ok = output.contains(required) && !output.contains(forbidden)
-                    print("RESULT\t\(i)\t\(label)\t\(ok)\t\(ms(start))\t\(gateway)\t\(result.inputTokens ?? -1)\t\(result.outputTokens ?? -1)\t\(output.replacing("\n", with: " "))")
-                }
+                let output = result.text
+                let ok = output.contains(required) && !output.contains(forbidden)
+                print("RESULT\t\(i)\t\(arm)\t\(ok)\t\(ms(start))\t\(gateway)\t\(result.inputTokens ?? -1)\t\(result.outputTokens ?? -1)\t\(output.replacing("\n", with: " "))")
             } catch {
                 print("FAIL\t\(i)\t\(arm)\t\(ms(start))\t\(error.localizedDescription)")
                 if i == 0 { throw error }
@@ -167,7 +164,7 @@ func compareSpokenContext() async throws {
             let words = try await Transcriber.transcribe(file)
             let speech = DispatchTime.now().uptimeNanoseconds
             let result = try await TranscriptFormatter().format(words, using: provider, spellings: hints)
-            let output = Spelling(terms: hints).apply(to: result.text, spoken: words)
+            let output = result.text
             let end = DispatchTime.now().uptimeNanoseconds
             print("AUDIO\t\(i)\t\(useHints)\t\(output.contains(expected))\t\((end-start)/1_000_000)\t\((speech-start)/1_000_000)\t\(words)\t\(output)")
         }

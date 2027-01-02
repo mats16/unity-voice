@@ -9,7 +9,7 @@ struct HomeView: View {
             VStack(spacing: 0) {
                 ForEach(Mode.allCases, id: \.self) { mode in
                     if mode == .translate { Divider() }
-                    Button { app.openSettings() } label: {
+                    Button { app.presentPreferences(.general) } label: {
                         HStack(spacing: 14) {
                             Image(systemName: mode == .dictate ? "waveform" : "translate")
                                 .font(.system(size: 20)).frame(width: 40, height: 40)
@@ -58,18 +58,21 @@ struct HomeView: View {
             HStack {
                 Text("直前の結果").font(.system(size: 17, weight: .bold))
                 Spacer()
-                Button("履歴を開く") { app.showResult() }
-                    .buttonStyle(.plain).foregroundStyle(.secondary)
+                Button("履歴を開く") {
+                    app.pane = .history
+                    app.message = ""
+                }.buttonStyle(.plain).foregroundStyle(.secondary)
             }
             if let warning = app.history.warning { Text(warning).foregroundStyle(.orange) }
-            if app.history.retention == .off {
-                Text("履歴の保存はオフです。").foregroundStyle(.secondary)
-            } else if let item = app.history.items.first {
+            if let item = app.history.latest {
                 HStack {
+                    if app.history.recovery?.id == item.id || app.history.unsaved.contains(item.id) { Text("未保存").font(.caption).foregroundStyle(.orange) }
                     Text(item.text).lineLimit(2).lineSpacing(4)
                     Spacer()
                     CopyIcon(visible: hovered.wrappedValue) { app.copyText(item.text) }
                 }.contentShape(Rectangle()).onHover { hovered.wrappedValue = $0 }
+            } else if app.history.retention == .off {
+                Text("履歴の保存はオフです。").foregroundStyle(.secondary)
             } else {
                 Text("音声入力や翻訳をすると、ここから結果をコピーできます。").foregroundStyle(.secondary)
             }
@@ -117,28 +120,36 @@ struct HistoryView: View {
     @Bindable var app: App
     private let filter = State<Mode?>(initialValue: nil)
 
-    private let pending = State<Retention?>(initialValue: nil)
+    private let pending = State<History.Confirmation?>(initialValue: nil)
 
     var body: some View {
         let history = app.history
         let policy = Binding(get: { history.retention }, set: { value in
-            if history.expired(under: value).isEmpty { history.setRetention(value) }
-            else { pending.wrappedValue = value }
+            pending.wrappedValue = history.setRetention(value)
         })
         SettingRow("履歴を保持", history.retention == .off
                    ? "音声入力と翻訳の履歴を保存しません。"
                    : "文字起こしと結果をこの Mac に保存します。音声は保存しません。") {
             ChoiceMenu(title: "履歴を保持", selection: policy,
-                       options: Retention.allCases.map { ($0, $0.title) }, width: 152).disabled(app.busy)
+                       options: history.availableRetentions.map { ($0, $0.title) }, width: 152,
+                       displayName: history.retention.title).disabled(app.busy)
         }
         .padding(16).background(.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 14))
         .alert("履歴の保持期間を変更しますか？", isPresented: Binding(
             get: { pending.wrappedValue != nil }, set: { if !$0 { pending.wrappedValue = nil } }
         ), presenting: pending.wrappedValue) { value in
-            Button("削除して変更", role: .destructive) { history.setRetention(value) }
+            Button("削除して変更", role: .destructive) {
+                if let updated = history.setRetention(value.policy, confirmed: value) {
+                    Task { @MainActor in pending.wrappedValue = updated }
+                }
+            }
             Button("キャンセル", role: .cancel) {}
         } message: { value in
-            Text("「\(value.title)」に変更すると、履歴が\(history.expired(under: value).count)件削除されます。この操作は取り消せません。")
+            if value.unknownStoredRows {
+                Text("未保存の結果を今すぐ\(value.ids.count)件削除し、保存済みの履歴は次に開けたときに全件削除します。保存済みの件数は確認できません。この操作は取り消せません。")
+            } else {
+                Text("「\(value.policy.title)」に変更すると、履歴が\(value.ids.count)件削除されます。この操作は取り消せません。")
+            }
         }
         if let warning = history.warning { Text(warning).foregroundStyle(.orange) }
         if let recovery = history.recovery {
@@ -148,9 +159,9 @@ struct HistoryView: View {
             }.padding(16).background(.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 14))
         } else if history.retention == .off {
             ContentUnavailableView("履歴の保存はオフです", systemImage: "clock.badge.xmark")
-        } else {
+        }
+        if history.retention != .off {
             HistoryTabs(selection: filter.projectedValue)
-                .onChange(of: history.items.first?.id) { filter.wrappedValue = nil }
             let items = history.items.filter { filter.wrappedValue == nil || filter.wrappedValue == $0.mode }
             if items.isEmpty {
                 ContentUnavailableView("履歴はありません", systemImage: "clock.arrow.circlepath",
@@ -254,9 +265,10 @@ private struct HistoryRow: View {
         HStack(alignment: .top, spacing: 12) {
             Text(item.date, style: .time)
                 .font(.system(size: 12)).monospacedDigit().foregroundStyle(.secondary).fixedSize().frame(height: 30)
-                .help(item.title).accessibilityHint(item.title)
+                .help(item.mode.title).accessibilityHint(item.mode.title)
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    if app.history.unsaved.contains(item.id) { Text("未保存").font(.caption).foregroundStyle(.orange) }
                     Text(item.text).font(.system(size: 14)).lineSpacing(3).textSelection(.enabled)
                     if item.output == nil {
                         let note = item.mode == .translate ? "翻訳に失敗したため、原文を表示しています。" : "整文に失敗したため、原文を表示しています。"
@@ -271,7 +283,7 @@ private struct HistoryRow: View {
             }
             .padding(.vertical, 5).frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
             HStack(spacing: 6) {
-                CopyIcon(visible: hovered.wrappedValue || app.history.recovery != nil) { app.copyText(item.text) }
+                CopyIcon(visible: hovered.wrappedValue || app.history.recovery?.id == item.id) { app.copyText(item.text) }
                 Menu("その他", systemImage: "ellipsis") {
                     if item.text != item.raw {
                         Button(showRaw.wrappedValue ? "原文を隠す" : "原文を表示") { showRaw.wrappedValue.toggle() }
