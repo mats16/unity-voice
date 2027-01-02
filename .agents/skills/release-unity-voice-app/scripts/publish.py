@@ -38,7 +38,7 @@ def verify_app(root, info):
 
 def verify(directory, tmp, version, info):
     feed = directory / "appcast.xml"
-    archive = directory / f"unity-voice-{version}.dmg"
+    archive = directory / f"univo-{version}.dmg"
     data, _, footer = feed.read_bytes().rpartition(b"<!-- sparkle-signatures:\n")
     match = re.fullmatch(rb"edSignature: (\S+)\nlength: (\d+)\n-->\s*", footer)
     require(match and int(match[2]) == len(data), "Missing or invalid Sparkle signature block")
@@ -109,7 +109,7 @@ def main():
             require(body and body == ET.parse(feed).findtext("channel/item/description", "").strip(),
                     "Check release notes")
             print(output("gh", "release", "create", tag, archive, feed, "-R", REPO, "--target", head,
-                         "--title", f"Unity Voice {version}", "--notes-file", notes, "--latest"))
+                         "--title", f"Univo {version}", "--notes-file", notes, "--latest"))
         if args.publish or args.verify_live:
             require(output("gh", "api", f"repos/{REPO}/commits/{tag}", "--jq", ".sha") == head, "Wrong tag")
             downloads = [(path, f"{BASE}/download/{tag}/{path.name}") for path in (feed, archive)]

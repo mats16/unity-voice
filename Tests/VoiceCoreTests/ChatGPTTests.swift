@@ -10,7 +10,7 @@ import Testing
     let items = try #require(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems)
     #expect(url.host == "auth.openai.com" && url.path == "/api/accounts/authorize")
     #expect(items.contains(URLQueryItem(name: "client_id", value: "dynamic_agent_client")))
-    #expect(items.contains(URLQueryItem(name: "agent_name_hint", value: "Unity Voice")))
+    #expect(items.contains(URLQueryItem(name: "agent_name_hint", value: "Univo")))
     #expect(items.contains(URLQueryItem(name: "redirect_uri", value: redirect.absoluteString)))
     #expect(items.contains { $0.name == "code_challenge" && $0.value?.count == 43 })
     #expect(!url.absoluteString.contains(first.verifier))

@@ -1,4 +1,4 @@
-name: Publish Unity Voice site
+name: Publish Univo site
 on:
   push:
     branches: [main]

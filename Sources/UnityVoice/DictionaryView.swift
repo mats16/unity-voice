@@ -71,8 +71,8 @@ struct DictionaryView: View {
             let duplicate = app.dictionary.keys.contains { $0 != original && Spelling.key($0) == Spelling.key(key) }
             return VStack(alignment: .leading, spacing: 16) {
                 Text(original == nil ? "辞書に追加" : "単語を編集").font(.title2.bold())
-                TextField("入力する表記（例：Unity Voice）", text: draft.projectedValue.word)
-                TextField("読み・誤認識される表記（任意、例：ユニティボイス）", text: draft.projectedValue.reading)
+                TextField("入力する表記（例：Univo）", text: draft.projectedValue.word)
+                TextField("読み・誤認識される表記（任意、例：ユニボ）", text: draft.projectedValue.reading)
                 if duplicate { Text("この読みは登録済みです。").foregroundStyle(.orange) }
                 HStack {
                     Spacer()

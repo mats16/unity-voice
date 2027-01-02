@@ -231,7 +231,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
                               styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
                               backing: .buffered, defer: false)
         window.contentView = view
-        window.title = "Unity Voice"
+        window.title = "Univo"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.isMovableByWindowBackground = true
@@ -622,7 +622,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
     }
 
     private func updateMenu() {
-        item.button?.image = NSImage(systemSymbolName: recording ? "record.circle.fill" : "waveform", accessibilityDescription: "Unity Voice")
+        item.button?.image = NSImage(systemSymbolName: recording ? "record.circle.fill" : "waveform", accessibilityDescription: "Univo")
         item.button?.contentTintColor = recording ? .systemRed : nil
         start.title = recording ? "録音を停止" : busy ? phase.status : "音声入力を開始"
         translateItem.title = "翻訳を開始"
@@ -763,7 +763,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
     }
     private func allowUpdateRestart() -> Bool {
         guard safeToUpdate else {
-            message = "処理中のため再起動を見送りました。準備済みのアップデートは Unity Voice の終了時に適用されます。"
+            message = "処理中のため再起動を見送りました。準備済みのアップデートは Univo の終了時に適用されます。"
             item.button?.imagePosition = .imageLeading
             item.button?.title = "終了時に更新"
             item.button?.toolTip = message

@@ -1,19 +1,22 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-app="$PWD/Unity Voice.app"
+app="$PWD/Univo.app"
 identity=${CODE_SIGN_IDENTITY:-}
 requirement=""
 if [[ $# -gt 1 || ( $# == 1 && $1 != --release ) ]]; then
     echo "Usage: $0 [--release]" >&2
     exit 1
 fi
-if [[ $# == 0 && -d "$app" && -z "$identity" ]]; then
+previous="$app"
+if [[ ! -d "$previous" ]]; then previous="$PWD/Unity Voice.app"; fi
+if [[ ! -d "$previous" ]]; then previous="$PWD/univo.app"; fi
+if [[ $# == 0 && -d "$previous" && -z "$identity" ]]; then
     # Never silently replace a certificate-signed app with an ad-hoc build.
-    signature=$(codesign -dvv "$app" 2>&1)
+    signature=$(codesign -dvv "$previous" 2>&1)
     if ! grep -q '^Signature=adhoc$' <<<"$signature"; then
         identity=$(sed -n '/^Authority=/{s/^Authority=//;p;q;}' <<<"$signature")
-        requirement=$(codesign -dr- "$app" 2>&1 | sed -n 's/^designated => //p')
+        requirement=$(codesign -dr- "$previous" 2>&1 | sed -n 's/^designated => //p')
         if [[ -z "$identity" || -z "$requirement" ]]; then
             echo "既存の署名を確認できません。CODE_SIGN_IDENTITY を指定してください。" >&2
             exit 1
@@ -38,12 +41,12 @@ else
 fi
 stage=$(mktemp -d "$PWD/.build/sign.XXXXXXXX")
 trap 'rm -rf "$stage"' EXIT
-next="$stage/Unity Voice.app"
+next="$stage/Univo.app"
 mkdir -p "$next/Contents/MacOS" "$next/Contents/Resources"
 cp Info.plist "$next/Contents/"
 cp AppIcon.icns "$next/Contents/Resources/"
 cp LICENSE "$next/Contents/Resources/LICENSE.txt"
-cp .build/release/UnityVoice "$next/Contents/MacOS/Unity Voice"
+cp .build/release/UnityVoice "$next/Contents/MacOS/Univo"
 cp -R .build/release/UnityVoice_UnityVoice.bundle "$next/Contents/Resources/"
 sparkle=.build/artifacts/sparkle/Sparkle
 cp "$sparkle/LICENSE" "$next/Contents/Resources/Sparkle-LICENSE.txt"
@@ -70,16 +73,16 @@ if [[ ${1:-} == --release ]]; then
     xcrun stapler validate "$next"
     spctl --assess --type execute --verbose "$next"
     output=$(mktemp -d "$PWD/.build/v$version.XXXXXXXX")
-    dmg="$output/unity-voice-$version.dmg"
+    dmg="$output/univo-$version.dmg"
     mkdir "$stage/image"
     mv "$next" "$stage/image/"
     ln -s /Applications "$stage/image/Applications"
-    hdiutil create -volname "Unity Voice" -srcfolder "$stage/image" -format UDZO "$dmg"
+    hdiutil create -volname "Univo" -srcfolder "$stage/image" -format UDZO "$dmg"
     codesign --timestamp --sign "$identity" "$dmg"
     xcrun notarytool submit "$dmg" --keychain-profile "$NOTARY_PROFILE" --wait
     xcrun stapler staple "$dmg"
     xcrun stapler validate "$dmg"
-    cp .build/release-notes.md "$output/unity-voice-$version.md"
+    cp .build/release-notes.md "$output/univo-$version.md"
     "$sparkle/bin/generate_appcast" --account unity-voice --embed-release-notes \
         --full-release-notes-url https://github.com/mats16/unity-voice/releases \
         --download-url-prefix "https://github.com/mats16/unity-voice/releases/download/v$version/" "$output"
@@ -94,7 +97,7 @@ fi
 if [[ -d "$app" ]]; then
     swift -e 'import Darwin
         guard renamex_np(CommandLine.arguments[1], CommandLine.arguments[2], UInt32(RENAME_SWAP)) == 0
-        else { perror("Unity Voice.app"); exit(1) }' "$next" "$app"
+        else { perror("Univo.app"); exit(1) }' "$next" "$app"
 else
     mv "$next" "$app"
 fi

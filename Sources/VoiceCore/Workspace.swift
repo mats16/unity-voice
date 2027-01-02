@@ -158,7 +158,7 @@ public struct Workspace: Codable, Hashable, Sendable {
         let suffixes = [".cloud.databricks.com", ".gcp.databricks.com", ".azuredatabricks.net",
                         ".cloud.databricks.us", ".databricks.azure.us", ".databricks.azure.cn"]
         guard suffixes.contains(where: address.host.hasSuffix) else {
-            throw VoiceError("このドメインは Unity Voice の Databricks 認証に対応していません。別のプロファイルを選択してください。")
+            throw VoiceError("このドメインは Univo の Databricks 認証に対応していません。別のプロファイルを選択してください。")
         }
         return address
     }

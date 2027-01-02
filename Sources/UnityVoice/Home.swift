@@ -125,7 +125,7 @@ struct ContextSetting: View {
             Text("入力先を確認するには、下の「アクセシビリティ」を許可してください。").foregroundStyle(.secondary)
         }
         if (app.deepContext || app.sendSlackImages) && !app.screenAllowed {
-            SettingRow("画面収録の許可が必要です", "システム設定で Unity Voice を許可し、必要に応じて開き直してください。許可するまでは通常の入力を使います。") {
+            SettingRow("画面収録の許可が必要です", "システム設定で Univo を許可し、必要に応じて開き直してください。許可するまでは通常の入力を使います。") {
                 Button("システム設定を開く") { app.openPrivacy("ScreenCapture") }
             }
         }

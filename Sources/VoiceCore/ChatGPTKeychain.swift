@@ -30,7 +30,7 @@ struct ChatGPTKeychain: Sendable {
         let status = SecItemUpdate(query as CFDictionary, [kSecValueData: data] as CFDictionary)
         if status == errSecItemNotFound && initial {
             var item = query
-            item[kSecAttrLabel as String] = "Unity Voice (ChatGPT)"
+            item[kSecAttrLabel as String] = "Univo (ChatGPT)"
             item[kSecValueData as String] = data
             try check(SecItemAdd(item as CFDictionary, nil))
         } else {
@@ -45,7 +45,7 @@ struct ChatGPTKeychain: Sendable {
 
     private func check(_ status: OSStatus) throws {
         guard status == errSecSuccess else {
-            throw VoiceError("キーチェーンにアクセスできません。Unity Voice のアクセスを許可して再試行してください（\(status)）。")
+            throw VoiceError("キーチェーンにアクセスできません。Univo のアクセスを許可して再試行してください（\(status)）。")
         }
     }
 }
