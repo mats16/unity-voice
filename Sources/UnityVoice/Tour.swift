@@ -52,10 +52,8 @@ enum TourStep: Int, CaseIterable {
 struct BrandMark: View {
     let size: CGFloat
     var body: some View {
-        Image(systemName: "waveform")
-            .font(.system(size: size * 0.57, weight: .semibold))
-            .foregroundStyle(.white).frame(width: size, height: size)
-            .background(.black.gradient, in: RoundedRectangle(cornerRadius: size * 0.29))
+        Image(nsImage: NSApplication.shared.applicationIconImage)
+            .resizable().scaledToFit().frame(width: size, height: size)
             .accessibilityHidden(true)
     }
 }
@@ -157,7 +155,7 @@ struct TourView: View {
     private var welcome: some View {
         VStack(spacing: 14) {
             if !app.showingDatabricks {
-                Image(systemName: "waveform").font(.system(size: 40, weight: .bold)).accessibilityHidden(true)
+                BrandMark(size: 58)
                 VStack(spacing: 7) {
                     Text(step.title).font(.system(size: 25, weight: .bold))
                     Text("話した内容を整えて、カーソルの位置に入力します。").foregroundStyle(.secondary)

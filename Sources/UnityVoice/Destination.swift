@@ -3,7 +3,7 @@ import Carbon.HIToolbox
 
 @MainActor
 struct Destination {
-    private let field: AXUIElement
+    let field: AXUIElement
     struct Selection: Equatable {
         let location: Int
         let units: [UInt16]
@@ -16,10 +16,10 @@ struct Destination {
         }
     }
 
-    private let selection: Selection
-    private let pid: pid_t
+    let selection: Selection
+    let pid: pid_t
 
-    private static func attribute(_ element: AXUIElement, _ key: String) -> CFTypeRef? {
+    static func attribute(_ element: AXUIElement, _ key: String) -> CFTypeRef? {
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element, key as CFString, &value) == .success else { return nil }
         return value
@@ -45,6 +45,11 @@ struct Destination {
     }
 
     enum Insertion { case inserted, unavailable, unconfirmed }
+
+    var isCurrent: Bool {
+        guard let now = Self.capture() else { return false }
+        return now.pid == pid && CFEqual(now.field, field) && now.selection == selection
+    }
 
     var isWebField: Bool {
         // Chromium also exposes DOM attributes on its native address bar.
@@ -76,8 +81,7 @@ struct Destination {
             down.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
             events = (down, up)
         }
-        guard let now = Self.capture(), now.pid == pid, CFEqual(now.field, field),
-              now.selection == selection else { return .unavailable }
+        guard isCurrent else { return .unavailable }
         if let events {
             events.down.postToPid(pid)
             events.up.postToPid(pid)

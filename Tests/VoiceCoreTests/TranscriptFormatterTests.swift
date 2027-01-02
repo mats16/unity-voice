@@ -84,3 +84,16 @@ func xmlInstructionsAndTranscriptAreSeparate(english: Bool) throws {
         }
     }
 }
+
+@Test func contextStaysSeparateFromInstructionsAndTranscript() throws {
+    let text = "このまま \"入力\" してください。"
+    for target in [nil, Locale(identifier: "en_US")] {
+        let formatter = TranscriptFormatter(target: target)
+        let input = try formatter.input(for: text, spellings: ["useTaskStore", "齋藤"])
+        let json = try #require(JSONSerialization.jsonObject(with: Data(input.transcript.utf8)) as? [String: Any])
+        #expect(json["transcript"] as? String == text)
+        #expect(json["spellings"] as? [String] == ["useTaskStore", "齋藤"])
+        #expect(!input.instructions.contains("齋藤"))
+        #expect(try formatter.input(for: text).transcript == text)
+    }
+}

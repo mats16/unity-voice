@@ -12,15 +12,15 @@ Unity Voice is a dictation and translation app for macOS 26+. Use Swift 6.2+ and
 ## Privacy and text insertion
 
 - Recognize speech on the Mac. Delete temporary audio files on completion or cancellation. Never send audio or selected text off the device.
-- Send only the transcript and editing or translation instructions to the user-selected endpoint. If the profile points to a different endpoint, require the user to select it again. Do not store tokens in the app.
+- Send the transcript and editing or translation instructions only to the user-selected endpoint. Only when the user enables Deep Context, include bounded spelling candidates from the verified input window. Never send or store the window image or its full text. If the profile points to a different endpoint, require the user to select it again. Do not store tokens in the app.
 - Immediately before automatic insertion, verify that the app, input field, selection range, and selected text still match the start of recording. Never retry an unconfirmed insertion. Write to the clipboard only when the user explicitly chooses Copy.
 
 ## Verification
 
-Live inference incurs charges. Unless the user requests it and specifies a profile, clear both variables in the shell used for testing:
+Live inference incurs charges. Unless the user requests it and specifies a profile, clear the inference profiles in the shell used for testing:
 
 ```sh
-unset VOICE_TEST_PROFILE VOICE_TRANSLATION_PROFILE
+unset VOICE_TEST_PROFILE VOICE_TRANSLATION_PROFILE VOICE_CONTEXT_PROFILE
 swift test -c release
 ```
 

@@ -3,7 +3,8 @@ import VoiceCore
 
 struct SettingsView: View {
     @Bindable var app: App
-    private let hoveredPane = State<App.Pane?>(initialValue: nil)
+    private let dictionarySearch = State(initialValue: "")
+    private let hovered = State<String?>(initialValue: nil)
 
     var body: some View {
         Group {
@@ -12,36 +13,57 @@ struct SettingsView: View {
             } else {
                 HStack(spacing: 0) {
                     sidebar
-                    Divider()
                     VStack(alignment: .leading, spacing: 0) {
-                        Text(app.pane.rawValue).font(.system(size: 25, weight: .bold))
-                            .padding(.top, 40).padding(.bottom, 26)
+                        if app.pane == .home {
+                            HStack {
+                                Text("声で、すぐに入力。").font(.system(size: 36, weight: .bold))
+                                Spacer()
+                                Button(app.pausedPractice == nil ? "練習する" : "練習に戻る", systemImage: "play.circle") {
+                                    if app.pausedPractice == nil && app.configured && app.microphone { app.tour = .message }
+                                    else { app.startTour() }
+                                }
+                                .buttonStyle(.plain).disabled(app.busy || app.loginBusy)
+                            }.padding(.top, 34).padding(.bottom, 22)
+                        } else {
+                            Text(app.pane.rawValue).font(.system(size: 32, weight: .bold))
+                                .padding(.top, 34).padding(.bottom, 22)
+                        }
                         ScrollView {
                             VStack(alignment: .leading, spacing: 24) {
                                 switch app.pane {
-                                case .general: general
-                                case .account:
-                                    section("整文・翻訳の接続先", "person.crop.circle") { LoginView(app: app) }
-                                    privacy
-                                case .advanced: advanced
-                                case .result: result
+                                case .home: HomeView(app: app)
+                                case .history: HistoryView(app: app)
+                                case .dictionary: DictionaryView(app: app, search: dictionarySearch.projectedValue)
                                 }
                             }.padding(.horizontal, 2).padding(.bottom, 24)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         }
-                        if !app.message.isEmpty {
-                            Divider()
-                            Text(app.message).textSelection(.enabled).padding(.vertical, 14)
-                            if app.showUsage { chatGPTUsageLink.padding(.bottom, 14) }
-                        }
+                        .background(Color(nsColor: .textBackgroundColor))
+                        .id(app.pane == .history ? app.history.lastRecordedID : nil)
+                        .id(app.pane)
+                        if app.preferences == nil { notice }
                     }
-                    .padding(.horizontal, 38)
-                    .background(Color(nsColor: .textBackgroundColor))
+                    .padding(.horizontal, 30)
+                }
+                .background(Color(nsColor: .textBackgroundColor))
+                .disabled(app.preferences != nil)
+                .allowsHitTesting(app.preferences == nil)
+                .accessibilityHidden(app.preferences != nil)
+                .overlay {
+                    if let page = app.preferences {
+                        Button { app.dismissPreferences() } label: {
+                            Color.black.opacity(0.45).contentShape(Rectangle())
+                        }.buttonStyle(.plain).focusable(false).accessibilityHidden(true)
+                        preferences(page)
+                    }
                 }
             }
         }
         .frame(width: 940, height: 640)
         .ignoresSafeArea()
+        .sheet(item: $app.dictionaryDraft) { entry in
+            DictionaryView.Editor(app: app, draft: State(initialValue: entry)) { dictionarySearch.wrappedValue = "" }
+        }
         .alert("ChatGPT プランを使用します", isPresented: $app.confirmPlan) {
             Button("確認しました") { UserDefaults.standard.set(true, forKey: "chatGPTPlanConfirmed") }
         } message: {
@@ -55,37 +77,132 @@ struct SettingsView: View {
         }
     }
 
+    private var brand: some View {
+        HStack(spacing: 6) {
+            BrandMark(size: 36)
+            Text("Unity Voice").font(.system(size: 16, weight: .semibold))
+        }
+    }
+
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 5) {
-            HStack(spacing: 10) {
-                BrandMark(size: 30)
-                Text("Unity Voice").font(.system(size: 16, weight: .semibold))
-            }.padding(.leading, 10).padding(.bottom, 23)
-            ForEach(App.Pane.allCases, id: \.self) { page in
-                Button {
+            brand.padding(.leading, 6).padding(.bottom, 17)
+                .opacity(app.preferences == nil ? 1 : 0)
+            ForEach([App.Pane.home, .history, .dictionary], id: \.self) { page in
+                navigationButton(page.rawValue, page.icon, selected: app.pane == page) {
                     app.pane = page
                     app.message = ""
-                } label: {
-                    Label(page.rawValue, systemImage: page.icon)
-                        .font(.system(size: 14, weight: app.pane == page ? .semibold : .regular))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 12).frame(height: 38).contentShape(Rectangle())
-                        .background(.primary.opacity(app.pane == page ? 0.085 : hoveredPane.wrappedValue == page ? 0.04 : 0),
-                                    in: RoundedRectangle(cornerRadius: 9))
                 }
-                .buttonStyle(.plain)
-                .onHover { hoveredPane.wrappedValue = $0 ? page : nil }
-                .accessibilityAddTraits(app.pane == page ? .isSelected : [])
             }
             Spacer()
-            Button { app.startTour() } label: {
-                Label(app.pausedPractice == nil ? "セットアップツアー" : "練習に戻る", systemImage: "play.circle")
-            }.buttonStyle(.plain).disabled(app.busy || app.loginBusy)
-                .padding(.leading, 10).padding(.bottom, 12)
+            tourBanner.padding(.bottom, 9)
+            Divider().padding(.horizontal, 8)
+            HStack {
+                ForEach([App.Preferences.account, .general], id: \.self) { page in
+                    if page == .general { Spacer() }
+                    iconButton(page.rawValue, page.icon) { app.presentPreferences(page) }
+                }
+            }.padding(.horizontal, 4)
         }
-        .padding(.horizontal, 14).padding(.top, 48).padding(.bottom, 17)
-        .frame(width: 202).background(.primary.opacity(0.035))
+        .padding(.horizontal, 12).padding(.top, 44).padding(.bottom, 10)
+        .frame(width: 188).background(.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 19))
+        .padding([.leading, .vertical], 8)
+    }
+
+    private var tourBanner: some View {
+        let resume = app.pausedPractice != nil
+        return Button { app.startTour() } label: {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("セットアップツアー").font(.system(size: 14, weight: .semibold))
+                Text(resume ? "前回の練習を続けられます" : "音声入力と翻訳を試せます")
+                    .font(.system(size: 11)).foregroundStyle(.secondary)
+                HStack(spacing: 7) {
+                    Image(systemName: "play.fill").font(.system(size: 10))
+                    Text(resume ? "練習に戻る" : "ツアーを始める").font(.system(size: 13, weight: .semibold))
+                }
+                .frame(maxWidth: .infinity).frame(height: 35).foregroundStyle(.white)
+                .background(Color(red: 0.14, green: 0.35, blue: 0.96), in: Capsule())
+                .padding(.top, 5)
+            }
+            .padding(12)
+            .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 16))
+        }
+        .buttonStyle(.plain).disabled(app.busy || app.loginBusy)
+    }
+
+    private func navigationButton(_ title: String, _ icon: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: icon)
+                .font(.system(size: 14, weight: selected ? .semibold : .regular))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 12).frame(height: 38).contentShape(Rectangle())
+                .background(.primary.opacity(selected ? 0.085 : hovered.wrappedValue == title ? 0.04 : 0),
+                            in: RoundedRectangle(cornerRadius: 9))
+        }
+        .buttonStyle(.plain)
+        .onHover { hovered.wrappedValue = $0 ? title : nil }
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func iconButton(_ title: String, _ icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: icon).labelStyle(.iconOnly).font(.system(size: 15))
+                .foregroundStyle(.primary.opacity(hovered.wrappedValue == title ? 1 : 0.72))
+                .frame(width: 34, height: 34).contentShape(Rectangle())
+                .background(.primary.opacity(hovered.wrappedValue == title ? 0.06 : 0), in: RoundedRectangle(cornerRadius: 9))
+        }
+        .buttonStyle(.plain).help(title)
+        .onHover { hovered.wrappedValue = $0 ? title : nil }
+    }
+
+    private func preferences(_ page: App.Preferences) -> some View {
+        HStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 2) {
+                brand.padding(.leading, 6).padding(.bottom, 16)
+                ForEach([App.Preferences.account, .general], id: \.self) { tab in
+                    navigationButton(tab.rawValue, tab.icon, selected: page == tab || (tab == .general && page == .advanced)) {
+                        if tab != page { app.presentPreferences(tab) }
+                    }
+                }
+                Spacer()
+            }
+            .padding(.horizontal, 12).padding(.top, 20).frame(width: 178)
+            .background(.primary.opacity(0.035))
+            VStack(alignment: .leading, spacing: 0) {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 28) {
+                        Text(page.rawValue).font(.system(size: 24, weight: .bold)).accessibilityAddTraits(.isHeader)
+                        switch page {
+                        case .account:
+                            section("整文・翻訳の接続先", "person.crop.circle") { LoginView(app: app) }
+                            privacy
+                        case .general: general
+                        case .advanced: advanced
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.leading, 34).padding(.trailing, 42).padding(.vertical, 26)
+                }.id(page)
+                notice.padding(.horizontal, 34)
+            }
+        }
+        .overlay(alignment: .topTrailing) {
+            iconButton("閉じる", "xmark") { app.dismissPreferences() }
+                .keyboardShortcut(.cancelAction).padding(7)
+        }
+        .frame(width: 824, height: 556)
         .background(Color(nsColor: .textBackgroundColor))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .shadow(color: .black.opacity(0.24), radius: 24, y: 12)
+        .accessibilityElement(children: .contain).accessibilityAddTraits(.isModal)
+    }
+
+    @ViewBuilder private var notice: some View {
+        if !app.message.isEmpty {
+            Divider()
+            Text(app.message).textSelection(.enabled).padding(.vertical, 14)
+            if app.showUsage { chatGPTUsageLink.padding(.bottom, 14) }
+        }
     }
 
     private func section(_ title: String, _ icon: String, @ViewBuilder content: () -> some View) -> some View {
@@ -99,7 +216,7 @@ struct SettingsView: View {
     @ViewBuilder private var general: some View {
         if !app.configured {
             SettingRow("接続先を設定してください", "整文と翻訳に Databricks または ChatGPT を使います。") {
-                Button("アカウントを開く") { app.pane = .account; app.message = "" }
+                Button("アカウントを開く") { app.presentPreferences(.account) }
             }
         }
         section("ショートカット", "keyboard") {
@@ -119,51 +236,47 @@ struct SettingsView: View {
                 LanguagePicker(selection: $app.targetLanguage, title: "翻訳先")
             }
         }
+        section("入力の補助", "text.viewfinder") {
+            ContextSetting(app: app)
+        }
         section("アクセス許可", "hand.raised") { PermissionsView(app: app) }
+        Button("開発者設定…") { app.presentPreferences(.advanced) }
+            .buttonStyle(.plain).foregroundStyle(.secondary)
     }
 
     @ViewBuilder private var advanced: some View {
-        switch app.provider {
-        case .chatGPT:
-            section("ChatGPT", "slider.horizontal.3") {
-                if let session = app.chatGPT {
-                    SettingRow("モデル", "ChatGPT プランを使用中です。") {
-                        let model = session.models.first { $0.slug == app.chatGPTModel }
-                        ChoiceMenu(title: "モデル", value: model?.display_name ?? app.chatGPTModel, selection: $app.chatGPTModel) {
-                            ForEach(session.models, id: \.slug) { model in Text(model.display_name).tag(model.slug) }
-                        }
+        Button("設定に戻る", systemImage: "chevron.left") { app.presentPreferences(.general) }.buttonStyle(.plain)
+        section(app.provider.labels.service, "slider.horizontal.3") {
+            let custom = app.provider == .chatGPT ? $app.customChatGPT : $app.customDatabricks
+            SettingRow("モデル設定を上書き", "実験用の設定です。オフにすると、この接続先の推奨設定に戻ります。") {
+                Toggle("モデル設定を上書き", isOn: custom).labelsHidden().toggleStyle(.switch)
+            }
+            if custom.wrappedValue {
+                if app.provider == .databricks {
+                    SettingRow("モデル", "Unity Gateway のサービス名を入力します。") {
+                        TextField("system.ai.…", text: $app.databricksModel)
+                            .textFieldStyle(.plain).padding(.horizontal, 12).frame(width: 246, height: 40)
+                            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.primary.opacity(0.14)))
+                            .accessibilityLabel("モデル")
                     }
-                    chatGPTUsageLink
+                } else if let session = app.chatGPT {
+                    SettingRow("モデル", "ChatGPT プランで利用できるモデルです。") {
+                        ChoiceMenu(title: "モデル", selection: $app.chatGPTModel,
+                                   options: session.models.map { ($0.slug, $0.display_name) })
+                    }
                 } else {
-                    Button("アカウントを開いて ChatGPT にログイン") { app.pane = .account; app.message = "" }
+                    Button("アカウントを開いて ChatGPT にログイン") { app.presentPreferences(.account) }
                 }
-            }.disabled(app.busy || app.loginBusy)
-        case .databricks:
-            databricksSettings
-        }
+                let effort = app.provider == .chatGPT ? $app.chatGPTEffort : $app.databricksEffort
+                SettingRow("推論の強さ", "モデルが対応する effort を選んでください。") {
+                    ChoiceMenu(title: "推論の強さ", selection: effort,
+                               options: [("", "指定なし")] + ["none", "minimal", "low", "medium", "high"].map { ($0, $0) })
+                }
+            } else if let provider = app.configuredProvider {
+                Text(provider.model).font(.body.monospaced()).textSelection(.enabled)
+            }
+        }.disabled(app.busy || app.loginBusy)
         privacy
-    }
-
-    private var databricksSettings: some View {
-        section("Unity Gateway", "slider.horizontal.3") {
-            SettingRow("モデル", "音声入力と翻訳の両方に使います。") {
-                TextField("system.ai.…", text: $app.databricksModel)
-                    .textFieldStyle(.plain).accessibilityLabel("モデル")
-                    .padding(.horizontal, 12).frame(width: 246, height: 40)
-                    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.primary.opacity(0.16)))
-            }
-            SettingRow("推論の強さ", "モデルが対応する effort を選んでください。") {
-                ChoiceMenu(title: "推論の強さ", value: app.databricksEffort.isEmpty ? "指定なし" : app.databricksEffort,
-                           selection: $app.databricksEffort) {
-                    Text("指定なし").tag("")
-                    ForEach(["none", "minimal", "low", "medium", "high"], id: \.self) { Text($0).tag($0) }
-                }
-            }
-            Button("推奨設定に戻す") {
-                app.databricksModel = DatabricksProvider.recommendedModel
-                app.databricksEffort = DatabricksProvider.recommendedEffort
-            }.buttonStyle(.plain).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .trailing)
-        }.disabled(app.busy)
     }
 
     private var privacy: some View {
@@ -176,36 +289,6 @@ struct SettingsView: View {
         .background(.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 12))
     }
 
-    @ViewBuilder private var result: some View {
-        if app.latest.isEmpty {
-            ContentUnavailableView("まだ結果がありません", systemImage: "waveform",
-                                   description: Text("音声入力や翻訳をすると、ここに直前の結果が表示されます。"))
-                .frame(height: 380)
-        } else {
-            resultText(app.latest, title: app.resultTitle, icon: "text.alignleft", action: "コピー")
-            if app.raw != app.latest {
-                resultText(app.raw, title: "文字起こし", icon: "waveform", action: "原文をコピー")
-            }
-            Text("直前の1件だけをアプリ終了まで保持します。").foregroundStyle(.secondary)
-        }
-    }
-
-    private func resultText(_ text: String, title: String, icon: String, action: String) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Label(title, systemImage: icon).font(.headline)
-                Spacer()
-                Button { app.copyText(text) } label: {
-                    Label(action, systemImage: "doc.on.doc")
-                        .padding(.horizontal, 12).padding(.vertical, 7)
-                        .background(.primary.opacity(0.07), in: Capsule())
-                        .contentShape(Capsule())
-                }.buttonStyle(.plain)
-            }
-            Text(text).font(.system(size: 15)).lineSpacing(5).textSelection(.enabled)
-        }
-        .padding(18).overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(.primary.opacity(0.12)))
-    }
 }
 
 struct SettingRow<Control: View>: View {
@@ -251,27 +334,98 @@ struct PermissionsView: View {
     }
 }
 
-private struct ChoiceMenu<Options: View>: View {
+struct ChoiceMenu<Value: Hashable>: View {
     let title: String
-    let value: String
-    @Binding var selection: String
-    @ViewBuilder let options: () -> Options
+    @Binding var selection: Value
+    let options: [(id: Value, name: String)]
+    var width: CGFloat = 246
+    var keycap = false
+    var unavailable: Value?
+    var displayName: String?
+
+    private let open = State(initialValue: false)
+    private let hovered = State(initialValue: false)
+    private let highlighted = State<Value?>(initialValue: nil)
+    @FocusState private var listFocused: Bool
 
     var body: some View {
-        Menu {
-            Picker(title, selection: $selection, content: options).pickerStyle(.inline).labelsHidden()
-        } label: {
-            HStack {
-                Text(value).lineLimit(1).truncationMode(.middle)
-                Spacer(minLength: 4)
-                Image(systemName: "chevron.down").font(.caption).foregroundStyle(.secondary)
+        let label = displayName ?? options.first { $0.id == selection }?.name ?? String(describing: selection)
+        let shape = RoundedRectangle(cornerRadius: 10)
+        Button { open.wrappedValue.toggle() } label: {
+            HStack(spacing: 8) {
+                if keycap { Keycaps(keys: [label]) }
+                else { Text(label).lineLimit(1).truncationMode(.middle) }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.down").font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.secondary).rotationEffect(.degrees(open.wrappedValue ? 180 : 0))
             }
-            .padding(.horizontal, 12).frame(width: 246, height: 40)
-            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.primary.opacity(0.16)))
-            .contentShape(Rectangle())
+            .padding(.leading, keycap ? 7 : 12).padding(.trailing, 13).frame(width: width, height: 40)
+            .background(Color(nsColor: .textBackgroundColor), in: shape)
+            .overlay(shape.fill(.primary.opacity(hovered.wrappedValue ? 0.035 : 0)))
+            .overlay(shape.strokeBorder(.primary.opacity(open.wrappedValue ? 0.45 : 0.14)))
+            .contentShape(shape)
         }
-        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
-        .accessibilityLabel(title).accessibilityValue(value).help(value)
+        .buttonStyle(.plain)
+        .onHover { hovered.wrappedValue = $0 }
+        .accessibilityLabel(title).accessibilityValue(label).help(label)
+        .disabled(options.isEmpty)
+        .popover(isPresented: open.projectedValue) {
+            ScrollViewReader { proxy in
+                let ids = options.map(\.id).filter { $0 != unavailable }
+                ScrollView {
+                    VStack(spacing: 0) {
+                        ForEach(options, id: \.id) { option in
+                            let selected = selection == option.id
+                            Button { choose(option.id) } label: {
+                                HStack(spacing: 8) {
+                                    Text(option.name).lineLimit(1).truncationMode(.middle)
+                                    Spacer(minLength: 0)
+                                    if selected { Image(systemName: "checkmark").fontWeight(.semibold) }
+                                }
+                                .padding(.horizontal, 10).frame(height: 36)
+                                .background(.primary.opacity(highlighted.wrappedValue == option.id ? 0.09 : selected ? 0.045 : 0),
+                                            in: RoundedRectangle(cornerRadius: 8))
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain).disabled(option.id == unavailable)
+                            .focusable(false)
+                            .onHover { if $0 && option.id != unavailable { highlighted.wrappedValue = option.id } }
+                            .accessibilityAddTraits(selected ? .isSelected : []).help(option.name)
+                        }
+                    }
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(width: width, height: CGFloat(min(9, options.count)) * 36).padding(6)
+                .focusable(true, interactions: .edit).focusEffectDisabled().focused($listFocused)
+                .onAppear { listFocused = true }
+                .onChange(of: ids, initial: true) { previous, current in
+                    if previous != current, let id = highlighted.wrappedValue, current.contains(id) { return }
+                    highlighted.wrappedValue = current.contains(selection) ? selection : current.first
+                    if let id = highlighted.wrappedValue { proxy.scrollTo(id, anchor: .center) }
+                }
+                .onKeyPress(keys: [.upArrow, .downArrow, .return, .space]) { key in
+                    guard let id = highlighted.wrappedValue else { return .ignored }
+                    if key.key == .return || key.key == .space {
+                        choose(id)
+                        return .handled
+                    }
+                    guard let index = ids.firstIndex(of: id) else { return .ignored }
+                    let next = index + (key.key == .upArrow ? -1 : 1)
+                    if ids.indices.contains(next) {
+                        highlighted.wrappedValue = ids[next]
+                        proxy.scrollTo(ids[next])
+                    }
+                    return .handled
+                }
+                .onExitCommand { open.wrappedValue = false }
+            }
+        }
+    }
+
+    private func choose(_ value: Value) {
+        guard value != unavailable, options.contains(where: { $0.id == value }) else { return }
+        selection = value
+        open.wrappedValue = false
     }
 }
 
@@ -292,12 +446,10 @@ private struct MicrophonePicker: View {
             "Unity Voice だけでこのマイクを使います。"
         }
         SettingRow("使用するマイク", note) {
-            ChoiceMenu(title: "使用するマイク", value: selection.isEmpty ? system : selected?.name ?? "未接続",
-                       selection: $selection) {
-                Text(defaultName.map { "\(system)（\($0)）" } ?? system).tag("")
-                if missing { Text("未接続").tag(selection).disabled(true) }
-                ForEach(devices) { device in Text(device.name).tag(device.id) }
-            }
+            let choices = [("", defaultName.map { "\(system)（\($0)）" } ?? system)]
+                + (missing ? [(selection, "未接続")] : []) + devices.map { ($0.id, $0.name) }
+            ChoiceMenu(title: "使用するマイク", selection: $selection, options: choices,
+                       unavailable: missing ? selection : nil, displayName: selection.isEmpty ? system : selected?.name)
         }
         .task {
             await Microphone.observe { inputs.wrappedValue = ($0, $1) }
@@ -314,9 +466,7 @@ struct LanguagePicker: View {
     static func name(_ id: String) -> String { Locale(identifier: "ja").localizedString(forIdentifier: id) ?? id }
 
     var body: some View {
-        ChoiceMenu(title: title, value: Self.name(selection), selection: $selection) {
-            ForEach(languages, id: \.self) { id in Text(Self.name(id)).tag(id) }
-        }
+        ChoiceMenu(title: title, selection: $selection, options: languages.map { ($0, Self.name($0)) })
     }
 }
 
@@ -324,48 +474,18 @@ struct ShortcutPicker: View {
     let app: App
     let mode: Mode
 
-    private let choosing = State(initialValue: false)
-
     var body: some View {
         if mode == .dictate {
-            Button { choosing.wrappedValue = true } label: { field }
-            .buttonStyle(.plain)
-            .popover(isPresented: choosing.projectedValue) {
-                VStack(alignment: .leading, spacing: 4) {
-                    ForEach(ShortcutStyle.allCases, id: \.self) { style in
-                        Button {
-                            app.setShortcutStyle(style)
-                            choosing.wrappedValue = false
-                        } label: {
-                            HStack {
-                                Image(systemName: "checkmark").opacity(style == app.shortcutStyle ? 1 : 0)
-                                Text(style.title)
-                                Spacer()
-                            }.padding(6).contentShape(Rectangle())
-                        }.buttonStyle(.plain)
-                    }
-                }.padding(8).frame(width: 160)
-            }
-            .disabled(app.busy)
-            .help("音声入力キーを変更すると、翻訳キーも切り替わります。")
-            .accessibilityLabel("音声入力キー " + app.shortcutStyle.title)
+            ChoiceMenu(title: "音声入力キー", selection: Binding(get: { app.shortcutStyle }, set: app.setShortcutStyle),
+                       options: ShortcutStyle.allCases.map { ($0, $0.title) }, keycap: true)
+                .disabled(app.busy)
+                .help("音声入力キーを変更すると、翻訳キーも切り替わります。")
         } else {
-            field.accessibilityElement(children: .combine)
+            HStack(spacing: 5) { Keycaps(keys: app.shortcutStyle.keys(for: mode)) }
+                .padding(.horizontal, 7).frame(width: 246, height: 40, alignment: .leading)
+                .background(.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 10))
+                .accessibilityElement(children: .combine)
         }
-    }
-
-    private var field: some View {
-        HStack(spacing: 5) {
-            Keycaps(keys: app.shortcutStyle.keys(for: mode))
-            Spacer(minLength: 0)
-            if mode == .dictate {
-                Image(systemName: "chevron.down").font(.caption).foregroundStyle(.secondary).padding(.trailing, 6)
-            }
-        }
-        .padding(.horizontal, 7).frame(width: 246, height: 40)
-        .background(.primary.opacity(mode == .translate ? 0.04 : 0), in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.primary.opacity(mode == .dictate ? 0.16 : 0)))
-        .contentShape(Rectangle())
     }
 }
 

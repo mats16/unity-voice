@@ -1,10 +1,19 @@
 import Foundation
 import VoiceCore
 
-enum Mode: CaseIterable {
+enum Mode: String, CaseIterable, Codable {
     case dictate, translate
 
     var title: String { self == .dictate ? "音声入力" : "翻訳" }
+}
+
+struct HistoryItem: Identifiable, Codable {
+    private(set) var id = UUID()
+    var date = Date()
+    let mode: Mode
+    let raw: String
+    let output: String?
+    var text: String { output ?? raw }
 }
 
 struct RecordingRun {
@@ -13,6 +22,8 @@ struct RecordingRun {
     let provider: any ModelProvider
     let formatter: TranscriptFormatter
     let delivery: Delivery
+    var dictionary: [String: String] = [:]
+    var context: ScreenContext?
     var mode: Mode { formatter.target == nil ? .dictate : .translate }
 }
 

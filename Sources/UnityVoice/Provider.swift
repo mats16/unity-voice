@@ -36,11 +36,14 @@ extension App {
         case .databricks:
             guard cliState == .ready, let selectedWorkspace else { return nil }
             return DatabricksProvider(workspace: selectedWorkspace,
-                                      model: databricksModel.trimmingCharacters(in: .whitespacesAndNewlines),
-                                      effort: databricksEffort)
+                                      model: customDatabricks ? databricksModel.trimmingCharacters(in: .whitespacesAndNewlines)
+                                                               : DatabricksProvider.recommendedModel,
+                                      effort: customDatabricks ? databricksEffort : DatabricksProvider.recommendedEffort)
         case .chatGPT:
             guard let chatGPT else { return nil }
-            return ChatGPTProvider(session: chatGPT, model: chatGPTModel)
+            let defaults = ChatGPTProvider.defaults(for: chatGPT)
+            return ChatGPTProvider(session: chatGPT, model: customChatGPT ? chatGPTModel : defaults.model,
+                                   effort: customChatGPT ? chatGPTEffort : defaults.effort)
         }
     }
 }
