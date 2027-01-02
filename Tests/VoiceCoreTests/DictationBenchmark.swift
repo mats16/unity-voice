@@ -6,18 +6,25 @@ private struct Utterance {
     let locale: String
     let words: String
     let expected: String
+    let spokenExpected: String?
 
-    init(_ locale: String, _ words: String, _ expected: String) {
+    init(_ locale: String, _ words: String, _ expected: String, spokenExpected: String? = nil) {
         self.locale = locale
         self.words = words
         self.expected = expected
+        self.spokenExpected = spokenExpected
     }
 
-    func matches(_ text: String) -> Bool {
-        func normalized(_ value: String) -> String {
-            value.replacing("’", with: "'").filter { !$0.isWhitespace && !"、。，,.「」“”\"".contains($0) }
-        }
-        return normalized(text) == normalized(expected)
+    var comparisonVariant: String { locale == "ja_JP" ? "contrast" : "scoped" }
+
+    private func normalized(_ value: String) -> String {
+        value.replacing("’", with: "'").filter { !$0.isWhitespace && !"、。，,.「」“”\"".contains($0) }
+    }
+
+    func matches(_ text: String) -> Bool { normalized(text) == normalized(expected) }
+
+    func matchesSpoken(_ text: String) -> Bool? {
+        spokenExpected.map { normalized(text) == normalized($0) }
     }
 
     var nativeInstructions: String? {
@@ -112,7 +119,8 @@ private let appleSpeech: [Utterance] = [
     .init("ja_JP", "ごめん、今日は間に合わない。明日なら行けるよ。", "ごめん、今日は間に合わない。明日なら行けるよ。"),
     .init("ja_JP", "ファイルの名前を報告書を取らなくて、議事録に変えてもらえますか。", "ファイルの名前を議事録に変えてもらえますか？"),
     .init("ja_JP", "この処理は一度取り消して、いや取り消さないでそのまま続けて。", "この処理は取り消さないで、そのまま続けて。"),
-    .init("ja_JP", "予算は 3000円からは違った 400円から 6000円の範囲です。", "予算は4万円から6万円の範囲です。"),
+    .init("ja_JP", "予算は 3000円からは違った 400円から 6000円の範囲です。", "予算は400円から6000円の範囲です。",
+          spokenExpected: "予算は4万円から6万円の範囲です。"),
     .init("ja_JP", "あのあの人にそのまま伝えてください。", "あの人にそのまま伝えてください。"),
     .init("ja_JP", "今月の売り上げは前の月と比べて 12%ではなくて 10パーセント減りました。", "今月の売り上げは前の月と比べて10パーセント減りました。"),
     .init("ja_JP", "鈴木さんがいやまだですって言ってました。", "鈴木さんが「いや、まだです」って言ってました。"),
@@ -145,6 +153,18 @@ private let appleSpeech: [Utterance] = [
     #expect(!utterances[16].matches("文件周五发给小陈。"))
 }
 
+@Test func dictationScoresRecognizedAmountsSeparatelyFromSpeech() {
+    let budget = (utterances + appleSpeech)[63]
+    let recognized = "予算は400円から6,000円の範囲です。"
+    let spoken = "予算は4万円から6万円の範囲です。"
+    #expect(budget.matches(recognized) && budget.matchesSpoken(recognized) == false)
+    #expect(!budget.matches(spoken) && budget.matchesSpoken(spoken) == true)
+    #expect(!budget.matches(budget.words))
+    #expect(utterances[0].matchesSpoken(recognized) == nil)
+    #expect(utterances[0].comparisonVariant == "contrast")
+    #expect(utterances[8].comparisonVariant == "scoped" && utterances[16].comparisonVariant == "scoped")
+}
+
 private let profile = ProcessInfo.processInfo.environment["VOICE_TEST_PROFILE"]
 private let mode = ProcessInfo.processInfo.environment["VOICE_DICTATION_BENCH"]
 
@@ -169,7 +189,7 @@ func compareDictationPrompts(lane: Int) async throws {
                     var original = formatter
                     original.markup = .plainFinal
                     variants = [("original", try original.input(for: sample.words)),
-                                (sample.locale == "ja_JP" ? "repair" : "scoped", try formatter.input(for: sample.words))]
+                                (sample.comparisonVariant, try formatter.input(for: sample.words))]
                     if index < 24, let native = sample.nativeInstructions {
                         variants.append(("native", FormattingInput(instructions: native, transcript: sample.words)))
                     }
@@ -194,6 +214,7 @@ func compareDictationPrompts(lane: Int) async throws {
                         row["outputTokens"] = outputTokens
                         row["reasoningTokens"] = result.reasoningTokens
                         row["match"] = sample.matches(result.text)
+                        if let spokenMatch = sample.matchesSpoken(result.text) { row["spokenMatch"] = spokenMatch }
                     } catch let error as VoiceError where error.errorDescription == "整文結果が空か、途中で途切れました。" {
                         row["error"] = error.errorDescription
                     }
