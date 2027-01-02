@@ -196,9 +196,11 @@ Databricks に OAuth で接続すると、**設定 → データの利用 → Un
 
 Databricks の OAuth 接続では、推論時に `User-Agent: Univo` と [Unity Gateway のリクエストタグ](https://docs.databricks.com/aws/en/ai-gateway/usage-tracking)（`Databricks-Ai-Gateway-Request-Tags`）を送ります。OAuth 以外の CLI 経由の推論と ChatGPT にはこれらのタグを付けません。
 
-- `app` は `univo` です。`service_improvement_opt_out` は改善への利用を許可すると `"false"`、許可しないと `"true"` です。改善用には `app` が `"univo"` かつ `service_improvement_opt_out` が `"false"` の記録だけを抽出してください。
+- `app` は `univo` です。`service_improvement_opt_out` は画像なしで改善への利用を許可すると `"false"`、それ以外は `"true"` です。改善用には `app` が `"univo"` かつ `service_improvement_opt_out` が `"false"` の記録だけを抽出してください。
 - 利用許可にかかわらず、録音開始時の入力の種類（`mode` は `dictate`、`translate`、`compose`）と話す言語の設定（`source_language`、例 `ja_JP`）を送ります。翻訳時だけ翻訳先（`target_language`、例 `en_GB`）も送ります。
-- 改善への利用を許可した場合だけ、録音開始時に確認できた入力先のアプリ名（`target_app`）を送ります。ブラウザの場合はブラウザ名です。ウィンドウ名や URL はタグに含めません。練習中や入力先を特定できない場合はアプリ名を送りません。
+- 画像なしで改善への利用を許可した場合だけ、録音開始時に確認できた入力先のアプリ名（`target_app`）を送ります。ブラウザの場合はブラウザ名です。ウィンドウ名や URL はタグに含めません。練習中や入力先を特定できない場合はアプリ名を送りません。
+
+画像付きの Slack 返信案では、会話画像の送信許可は返信案の生成に限ります。改善への利用がオンでも、画像付きのリクエストと応答は改善対象外（`service_improvement_opt_out` は `"true"`）とし、アプリ名は送りません。画像なしで送信する場合は通常の設定に従います。
 
 Databricks の OAuth 接続で得た応答には、推論時のサービス改善への利用許可と、取得できた場合は Unity Gateway のリクエスト ID（`x-request-id`）を履歴に保存します。この ID で送信先の記録と照合できます。フラグを付けると、その日時も履歴に保存します。フラグを付けても保持期限は延びず、履歴を削除するとこれらの情報もこの Mac から削除されます。
 

@@ -432,7 +432,7 @@ func compareSlackDrafts(scenario lane: Int) async throws {
         let png = try sample.png()
         for (index, (identifier, words)) in sample.inputs.enumerated() {
             seen[index].insert([sample.scrolled ? "" : sample.parent, sample.reply, words].joined(separator: "\n"))
-            let body = try provider.slackReplyBody(words: words, locale: Locale(identifier: identifier), threadPNG: png)
+            let body = try provider.slackReplyRequest(words: words, locale: Locale(identifier: identifier), threadPNG: png).body
             let json = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
             let input = try #require(json["input"] as? [[String: Any]])
             #expect((input.first?["content"] as? String)?.contains(sample.expect) == false)
@@ -449,7 +449,7 @@ func compareSlackDrafts(scenario lane: Int) async throws {
     let png = try sampleThreadPNG(sample)
     let workspace = Workspace(name: "demo", host: "https://demo.cloud.databricks.com")
     let provider = DatabricksProvider(workspace: workspace, model: "system.ai.test", effort: "low")
-    let body = try provider.slackReplyBody(words: sample.words, locale: japanese, threadPNG: png)
+    let body = try provider.slackReplyRequest(words: sample.words, locale: japanese, threadPNG: png).body
     let json = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
     let input = try #require(json["input"] as? [[String: Any]])
     #expect((input.first?["content"] as? String)?.contains(FormattingInput.literalSpans) == true)
@@ -464,7 +464,7 @@ func compareSlackDrafts(scenario lane: Int) async throws {
     #expect(parts == [["type": "input_text", "text": sample.words],
                       ["type": "input_image", "image_url": "data:image/png;base64," + png.base64EncodedString()]])
     #expect(json["model"] as? String == "system.ai.test")
-    #expect(throws: VoiceError.self) { try provider.slackReplyBody(words: sample.words, locale: japanese, threadPNG: Data()) }
+    #expect(throws: VoiceError.self) { try provider.slackReplyRequest(words: sample.words, locale: japanese, threadPNG: Data()) }
 }
 
 private func benchmarkWorkspace() async throws -> Workspace {
@@ -580,7 +580,7 @@ func checkMailLayoutAndEnglishTimes() async throws {
     for host in ["https://custom.example.org", "https://demo.cloud.databricks.com.example.org"] {
         let provider = DatabricksProvider(workspace: Workspace(name: "custom", host: host), model: "system.ai.test", effort: "low")
         #expect(SlackImageTarget(provider) == nil)
-        #expect(throws: VoiceError.self) { try provider.slackReplyBody(words: "了解", locale: japanese, threadPNG: png) }
+        #expect(throws: VoiceError.self) { try provider.slackReplyRequest(words: "了解", locale: japanese, threadPNG: png) }
         _ = try provider.requestBody(for: TranscriptFormatter().input(for: "了解"))
     }
 }

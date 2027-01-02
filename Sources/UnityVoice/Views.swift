@@ -247,7 +247,7 @@ struct SettingsView: View {
         }
         if app.provider == .databricks, let workspace = app.selectedWorkspace, app.canOpenBrowser(for: workspace) {
             section("データの利用", "hand.raised") {
-                SettingRow("Univo のサービス改善への利用を許可", "オンにすると、入力と応答の品質評価やプロンプトの調整を許可し、入力先のアプリ名も送ります。入力の種類と言語設定はオン・オフにかかわらず、すべての Databricks OAuth 接続で送ります。ログの保存設定は変わりません。") {
+                SettingRow("Univo のサービス改善への利用を許可", "オンにすると、入力と応答の品質評価やプロンプトの調整を許可し、入力先のアプリ名も送ります。画像付きの Slack 返信案は改善対象外で、アプリ名も送りません。すべての Databricks OAuth 接続で入力の種類と言語設定は常に送ります。ログの保存設定は変わりません。") {
                     Toggle("Univo のサービス改善への利用を許可", isOn: $app.allowServiceImprovement)
                         .labelsHidden().toggleStyle(.switch).disabled(app.busy)
                 }

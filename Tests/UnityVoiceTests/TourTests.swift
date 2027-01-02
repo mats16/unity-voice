@@ -594,7 +594,7 @@ struct AppPreferenceTests {
             let words = "その時間でお願いします"
             let locale = Locale(identifier: "ja_JP")
             let data = image
-                ? try provider.slackReplyBody(words: words, locale: locale, threadPNG: Data([137, 80, 78, 71, 13, 10, 26, 10]))
+                ? try provider.slackReplyRequest(words: words, locale: locale, threadPNG: Data([137, 80, 78, 71, 13, 10, 26, 10])).body
                 : try provider.requestBody(for: .composition(words, field: .thread, locale: locale))
             let request = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
             return (request["reasoning"] as? [String: String])?["effort"]
