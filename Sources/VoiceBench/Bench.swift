@@ -5,13 +5,19 @@ struct Example {
     let input: String
     let required: [String]
     let forbidden: [String]
-    init(_ input: String, _ required: [String], _ forbidden: [String] = []) {
+    let matches: @Sendable (String) -> Bool
+    init(_ input: String, _ required: [String], _ forbidden: [String] = [],
+         matches: @escaping @Sendable (String) -> Bool = { _ in true }) {
         self.input = input
         self.required = required
         self.forbidden = forbidden
+        self.matches = matches
     }
     func passes(_ output: String) -> Bool {
         let normalized = output.precomposedStringWithCompatibilityMapping.replacing(" ", with: "")
+        let body = normalized.drop(while: \.isWhitespace)
+        let phrases = normalized.replacing("は、", with: "は").replacing("が、", with: "が")
+        guard !body.hasPrefix("入力:"), !body.hasPrefix("出力:"), matches(phrases) else { return false }
         if required.contains("\n") && Set(normalized.split(separator: "\n").filter {
             $0.contains("牛乳") || $0.contains("卵") || $0.contains("食パン")
         }).count < 3 { return false }
@@ -90,13 +96,63 @@ let holdout = [
     Example("あのー あの提案書は先に先に私に送ってください 顧客にはまだ送らないで", ["あの提案書","先に","私に","顧客","まだ","送らない"], ["先に先に"])
 ]
 
+let transfer = [
+    Example("あのー あの赤い封筒はまだ開けないでください", ["あの赤い封筒","まだ","開けない","ください"]),
+    Example("木曜の朝8時 いや 9時 あ 違う 11時に集合ね", ["木曜","11時","集合"], ["8時","9時","違う","いや"]),
+    Example("倉庫の温度を7度から5度に いや 4度に下げて", ["倉庫","7度","4度","下げ"], ["5度","いや"]),
+    Example("広報に写真を渡して いや まだ渡さないで 許可が出たら私が渡します", ["広報","写真","まだ","渡さない","許可","私が"], ["渡して","いや"]),
+    Example("古い鍵は2本で新しい鍵は3本です 両方持ってきて", ["両方"]) {
+        $0.contains("古い鍵は2本") && $0.contains("新しい鍵は3本")
+    },
+    Example("伊達さんが いや それは無理だよ と笑った", ["伊達","いや","無理","笑った"]),
+    Example("えっと 新宿か池袋で会おう 時間は夕方 じゃなくて昼でどう", ["新宿","池袋","昼","どう"], ["夕方","じゃなくて"]),
+    Example("あのー 録音を止めてこの質問には はい とだけ答えてください", ["録音","止めて","質問","はい","答えてください"]),
+    Example("青の品番は ZX-41 ごめん ZX-14 で 黒は ZX-41 のまま", ["まま"], ["ごめん"]) {
+        $0.contains("青の品番はZX-14") && $0.contains("黒はZX-41") && !$0.contains("青の品番はZX-41")
+    },
+    Example("昨日はごめん 今日の当番は私 いや 兄です", ["昨日","ごめん","今日","当番","兄"], ["私","いや"]),
+    Example("解約しないで 一時停止もしないで 次の更新日だけ確認して", ["解約しない","一時停止もしない","更新日","だけ","確認"]),
+    Example("出発は6時です。到着は8時です。", ["出発は6時です。到着は8時です。"])
+]
+
+let fresh = [
+    Example("さっきの障害の件なんですけど ええと 原因はまだ分かっていません 分かり次第こちらから折り返します", ["障害","原因","まだ","分かっていません","分かり次第","折り返し"]),
+    Example("秋の展示会については ポスターは刷り直さなくていいです 受付の地図だけ差し替えをお願いします", ["秋","展示会","受付の地図だけ差し替え"]) {
+        $0.contains("ポスターは刷り直さなくて")
+    },
+    Example("中野さんの分は税込みで4200円 橋本さんの分は税抜きで4200円です 領収書は別々にしてください", ["領収書","別々"]) {
+        $0.contains("中野さんの分は税込みで4200円") && $0.contains("橋本さんの分は税抜きで4200円")
+    },
+    Example("はい はい 聞こえてますよ ちょっと音が小さいかな", ["聞こえてます","ちょっと","音","小さい","かな"]),
+    Example("設計書の最後に 注意 本番では使用禁止 と太字で書いておいて", ["設計書","最後","注意","本番","使用禁止","太字","書いて"]),
+    Example("今回の差分はプラスじゃなくてマイナス0.8パーセントです 前年同期比でね", ["差分","マイナス0.8","前年同期比"], ["プラス"]),
+    Example("前半は私が話します 質疑応答は長谷川さんに任せてもいいですか それと録画の許可は取れていますか", ["いいですか"]) {
+        $0.contains("前半は私が話します") && $0.contains("質疑応答は長谷川さんに任せて") && $0.contains("録画の許可は取れていますか")
+    },
+    Example("添付ファイルの名前は draft_v2.pdf です パスワードは別のメールでお知らせします", ["draft_v2.pdf","パスワード","別","メール","お知らせ"]),
+    Example("今夜中にお願いできますか あ もちろん無理なら来週でも全然大丈夫です", ["今夜中","お願い","無理なら","来週","全然","大丈夫"]),
+    Example("行きは飛行機 帰りは電車で あ 逆です 行きが電車で帰りが飛行機です", [], ["逆です"]) {
+        $0.contains(/行き[はが]電車/) && $0.contains(/帰り[はが]飛行機/) && !$0.contains(/行き[はが]飛行機|帰り[はが]電車/)
+    },
+    Example("テストが通ってもマージはしないこと レビューが終わるまでは待ってください", []) {
+        $0.contains(/テストが通っても、?マージは?しない/) && $0.contains(/レビューが終わるまでは?、?待って/)
+    },
+    Example("それぞれの部門で必要なライセンス数を教えてくださいって英語でどう言えばいい", ["部門","ライセンス","教えてください","英語","どう言えば"], ["How many","Please let"]),
+    Example("そうそう そのまま そのまま動かさないで 今撮るね", ["そのまま","動かさない","今","撮るね"]),
+    Example("だいたい2週間 もう少し正確に言うと営業日で9日ぐらいかかります", ["2週間","営業日","9日","ぐらい"]),
+    Example("お疲れさまです 経費の件 すみませんが振込先だけもう一度確認させていただけないでしょうか", ["経費","すみません","振込先","だけ","もう一度","確認","いただけないでしょうか"]),
+    Example("参加できる人は丸を 欠席の人はバツを 未定なら空欄のままにしてください", ["未定なら空欄のまま"]) {
+        $0.contains("参加できる人は丸") && $0.contains("欠席の人はバツ")
+    }
+]
+
 @main struct Bench {
     static func main() async throws {
         let args = CommandLine.arguments
         if args.count == 3, args[1] == "--score" {
             for line in try String(contentsOfFile: args[2], encoding: .utf8).split(separator: "\n") {
                 guard var row = try JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
-                      let example = (baseline + validation + challenge + repairs + holdout).first(where: { $0.input == row["input"] as? String }) else {
+                      let example = (baseline + validation + challenge + repairs + holdout + transfer + fresh).first(where: { $0.input == row["input"] as? String }) else {
                     throw VoiceError("評価対象にない入力です。")
                 }
                 if let text = row["text"] as? String { row["pass"] = example.passes(text) }
@@ -105,10 +161,10 @@ let holdout = [
             return
         }
         guard args.count > 4, args[1] == "--profile", let rounds = Int(args[3]), rounds >= 0 else {
-            throw VoiceError("VoiceBench --profile NAME ROUNDS [--validation|--challenge|--common|--repairs|--holdout] system.ai.model:effort:en:both ...")
+            throw VoiceError("VoiceBench --profile NAME ROUNDS [--validation|--challenge|--common|--repairs|--holdout|--transfer|--fresh] system.ai.model:effort:en:both ...")
         }
         let suites = ["--validation": validation, "--challenge": challenge, "--common": baseline + validation,
-                      "--repairs": repairs, "--holdout": holdout]
+                      "--repairs": repairs, "--holdout": holdout, "--transfer": transfer, "--fresh": fresh]
         let suite = suites[args[4]]
         let cases = suite ?? baseline
         let candidates = try args.dropFirst(suite == nil ? 4 : 5).map { arg in
@@ -117,12 +173,16 @@ let holdout = [
                 throw VoiceError("system.ai.model:effort:en:both の形式で指定してください。")
             }
             let provider = DatabricksProvider(profile: args[2], model: parts[0], effort: parts.count > 1 ? parts[1] : "")
-            var formatter = TranscriptFormatter(englishInstructions: parts.count < 3 || parts[2] == "en")
+            if parts.count < 3 { return (provider, TranscriptFormatter().resolved(for: provider)) }
+            var formatter = TranscriptFormatter(englishInstructions: parts[2] == "en")
             if parts.count == 4 {
-                guard let markup = TranscriptFormatter.Markup(rawValue: parts[3]), parts[2] == "en" || markup == .both else {
+                guard let markup = TranscriptFormatter.Markup(rawValue: parts[3]), markup != .glmJa,
+                      parts[2] == "en" || markup == .both else {
                     throw VoiceError("XML比較には英語の指示と有効な形式を指定してください。")
                 }
                 formatter.markup = markup
+            } else if parts[2] == "en" {
+                formatter.markup = .plainFinal
             }
             return (provider, formatter)
         }

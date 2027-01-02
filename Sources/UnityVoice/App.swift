@@ -111,7 +111,14 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
         didSet { UserDefaults.standard.set(customChatGPT, forKey: "customChatGPT") }
     }
     var customDatabricks = UserDefaults.standard.bool(forKey: "customDatabricks") {
-        didSet { UserDefaults.standard.set(customDatabricks, forKey: "customDatabricks") }
+        didSet {
+            let defaults = UserDefaults.standard
+            if customDatabricks {
+                defaults.set(databricksModel, forKey: "model")
+                defaults.set(databricksEffort, forKey: "effort")
+            }
+            defaults.set(customDatabricks, forKey: "customDatabricks")
+        }
     }
     var chatGPTEffort = UserDefaults.standard.string(forKey: "chatGPTEffort") ?? "" {
         didSet { UserDefaults.standard.set(chatGPTEffort, forKey: "chatGPTEffort") }
@@ -164,12 +171,24 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
             UserDefaults.standard.set(newValue.flatMap { try? JSONEncoder().encode($0) }, forKey: "workspace")
         }
     }
-    var databricksModel = UserDefaults.standard.string(forKey: "model") ?? DatabricksProvider.recommendedModel {
+    var databricksModel: String {
         didSet { UserDefaults.standard.set(databricksModel, forKey: "model") }
     }
-    var databricksEffort = UserDefaults.standard.string(forKey: "effort") ?? DatabricksProvider.recommendedEffort {
+    var databricksEffort: String {
         didSet { UserDefaults.standard.set(databricksEffort, forKey: "effort") }
     }
+
+    override init() {
+        let defaults = UserDefaults.standard
+        let model = defaults.string(forKey: "model")
+        let effort = defaults.string(forKey: "effort")
+        // Older versions saved only the edited field of the Luna/medium override.
+        let existing = model != nil || effort != nil || defaults.bool(forKey: "customDatabricks")
+        databricksModel = model ?? (existing ? "system.ai.gpt-6-luna" : DatabricksProvider.recommendedModel)
+        databricksEffort = effort ?? (existing ? "medium" : DatabricksProvider.recommendedEffort)
+        super.init()
+    }
+
     var message = "" {
         didSet { if message.isEmpty { showUsage = false } }
     }

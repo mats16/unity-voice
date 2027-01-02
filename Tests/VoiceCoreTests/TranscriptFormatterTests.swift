@@ -19,6 +19,31 @@ import Testing
     #expect(messages.transcript == "a < b & c")
 }
 
+@Test func glmPromptIsLimitedToJapaneseLowEffortDictation() throws {
+    let model = "system.ai.glm-5-3-flash"
+    let glm = DatabricksProvider(profile: "demo", model: model, effort: "low")
+    let words = "あのー A&Bは明日 いや 今日です"
+    let formatter = TranscriptFormatter()
+    let original = try formatter.input(for: words)
+    let japanese = formatter.resolved(for: glm)
+    let input = try japanese.input(for: words)
+    #expect(input.transcript == "入力：\(words)\n出力：")
+    #expect(input.instructions.contains("言い直し"))
+    #expect(try japanese.resolved(for: glm).input(for: words) == input)
+
+    var pinned = formatter
+    pinned.markup = .plainFinal
+    for other in [pinned, TranscriptFormatter(locale: Locale(identifier: "en_US")),
+                  TranscriptFormatter(target: Locale(identifier: "en_US")), TranscriptFormatter(englishInstructions: false)] {
+        #expect(try other.resolved(for: glm).input(for: words) == other.input(for: words))
+    }
+    for other in [DatabricksProvider(profile: "demo", model: model, effort: "medium"),
+                  DatabricksProvider(profile: "demo", model: "system.ai.gpt-6-luna", effort: "low"),
+                  DatabricksProvider(profile: "demo", model: "custom.ai.glm-5-3-flash", effort: "low")] {
+        #expect(try formatter.resolved(for: other).input(for: words) == original)
+    }
+}
+
 @Test(arguments: [true, false])
 func xmlInstructionsAndTranscriptAreSeparate(english: Bool) throws {
     var formatter = TranscriptFormatter(englishInstructions: english)
@@ -87,13 +112,14 @@ func xmlInstructionsAndTranscriptAreSeparate(english: Bool) throws {
 
 @Test func contextStaysSeparateFromInstructionsAndTranscript() throws {
     let text = "このまま \"入力\" してください。"
-    for target in [nil, Locale(identifier: "en_US")] {
-        let formatter = TranscriptFormatter(target: target)
+    let glm = DatabricksProvider(profile: "demo", model: "system.ai.glm-5-3-flash", effort: "low")
+    for formatter in [TranscriptFormatter(), TranscriptFormatter(target: Locale(identifier: "en_US")),
+                      TranscriptFormatter().resolved(for: glm)] {
         let input = try formatter.input(for: text, spellings: ["useTaskStore", "齋藤"])
         let json = try #require(JSONSerialization.jsonObject(with: Data(input.transcript.utf8)) as? [String: Any])
         #expect(json["transcript"] as? String == text)
         #expect(json["spellings"] as? [String] == ["useTaskStore", "齋藤"])
         #expect(!input.instructions.contains("齋藤"))
-        #expect(try formatter.input(for: text).transcript == text)
+        #expect(try formatter.input(for: text).transcript == (formatter.markup == .glmJa ? "入力：\(text)\n出力：" : text))
     }
 }
