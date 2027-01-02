@@ -7,8 +7,20 @@ extension Destination {
     enum Area: Equatable {
         case window
         case conversation(AXUIElement, CGRect)
+    }
 
-        func sameConversation(as other: Area?) -> Bool {
+    enum ScreenTarget {
+        case window
+        case conversation(AXUIElement, CGRect?)
+
+        var area: Area? {
+            switch self {
+            case .window: .window
+            case let .conversation(list, rect): rect.map { .conversation(list, $0) }
+            }
+        }
+
+        func sameConversation(as other: ScreenTarget?) -> Bool {
             guard case let .conversation(list, _) = self, case let .conversation(current, _) = other else { return false }
             return CFEqual(list, current)
         }
@@ -31,7 +43,9 @@ extension Destination {
         }
     }
 
-    var screenArea: Area? {
+    var screenArea: Area? { screenTarget?.area }
+
+    var screenTarget: ScreenTarget? {
         guard selection.units.isEmpty, isCurrent else { return nil }
         let parent = container
         let url = parent.webArea.flatMap { Self.attribute($0, kAXURLAttribute) as? URL }
@@ -39,7 +53,7 @@ extension Destination {
         guard let scope = CaptureScope.resolve(bundle: bundle, container: parent, url: url) else { return nil }
         if scope == .window { return .window }
         let kind = writingField
-        guard [.thread, .channel, .dm].contains(kind), let input = Self.frame(of: field) else { return nil }
+        guard [.thread, .channel, .dm].contains(kind) else { return nil }
         var node = field
         var footer: CGRect?
         var list: AXUIElement?
@@ -57,9 +71,10 @@ extension Destination {
                 guard classes.contains("p-file_drag_drop__container"), !classes.contains("p-threads_flexpane") else { continue }
                 list = node
             }
-            guard let list, let footer, let pane = Self.frame(of: node), let messages = Self.frame(of: list),
-                  let rect = Self.conversation(pane: pane, list: messages, footer: footer, input: input) else { return nil }
-            return .conversation(list, rect)
+            guard let list else { return nil }
+            guard let footer, let pane = Self.frame(of: node), let messages = Self.frame(of: list),
+                  let input = Self.frame(of: field) else { return .conversation(list, nil) }
+            return .conversation(list, Self.conversation(pane: pane, list: messages, footer: footer, input: input))
         }
         return nil
     }

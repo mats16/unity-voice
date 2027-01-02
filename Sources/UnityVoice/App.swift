@@ -820,7 +820,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
         var run = RecordingRun(provider: provider, formatter: formatter, delivery: delivery, dictionary: dictionary,
                                mode: mode, requiresThread: mode == .compose && field == .thread)
         if let target = run.destination, run.requiresThread || (deepContext && screenAllowed) {
-            run.area = target.screenArea
+            run.screenTarget = target.screenTarget
             if run.requiresThread, case .conversation = run.area { run.imageTarget = approvedImageTarget }
             if deepContext && screenAllowed, run.area != nil, run.imageTarget == nil {
                 run.context = ScreenContext()

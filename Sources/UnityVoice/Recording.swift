@@ -43,7 +43,8 @@ struct RecordingRun {
     let delivery: Delivery
     var dictionary: [String: String] = [:]
     var context: ScreenContext?
-    var area: Destination.Area?
+    var screenTarget: Destination.ScreenTarget?
+    var area: Destination.Area? { screenTarget?.area }
     let mode: Mode
     var imageTarget: SlackImageTarget?
     var requiresThread = false
@@ -58,8 +59,8 @@ struct RecordingRun {
     }
 
     @MainActor var canDeliverToConversation: Bool {
-        guard let area, case .conversation = area else { return !requiresThread }
-        guard let destination, area.sameConversation(as: destination.screenArea) else { return false }
+        guard let screenTarget, case .conversation = screenTarget else { return !requiresThread }
+        guard let destination, screenTarget.sameConversation(as: destination.screenTarget) else { return false }
         return !requiresThread || destination.writingField == .thread
     }
 }

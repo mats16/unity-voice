@@ -85,6 +85,12 @@ func renderScreensPasteFormats() throws {
         let font = try #require(rich.textStorage?.attribute(.font, at: range.location, effectiveRange: nil) as? NSFont)
         #expect(NSFontManager.shared.traits(of: font).contains(.boldFontMask))
     }
+    let labels = FormattedText(markdown: "101. Build failed\n104. Deploy passed")
+    try #require(UnityVoice.App.copy(labels.plain, html: labels.html, to: board))
+    let pasted = NSTextView()
+    pasted.isRichText = true
+    try #require(pasted.readSelection(from: board, type: .html))
+    #expect(pasted.string.trimmingCharacters(in: .newlines) == labels.plain)
     for mode in [Mode.dictate, .compose] {
         let item = HistoryItem.result(mode: mode, raw: "git status", output: "`git status`", field: .thread)
         #expect(item.text == item.raw && item.hasDistinctOriginal)
@@ -176,6 +182,19 @@ func renderScreensGeneratedFormats() throws {
     #expect(text.plain == "1. 設定を開く\n2. 通知をオンにする\n\n3. A\n4. B\n• 例\n1. C")
     #expect(text.html.contains("<ol start=\"1\"><li>設定を開く</li><li>通知をオンにする</li></ol>"))
     #expect(text.html.contains("<ol start=\"3\"><li>A</li><li>B</li></ol><ul><li>例</li></ul><ol start=\"1\"><li>C</li></ol>"))
+}
+
+@Test func numberedLabelsKeepExplicitValues() {
+    for mode in [Mode.dictate, .compose] {
+        let source = "101. **Build** failed\n104. Deploy passed\n\n1. A\n1. B"
+        let item = HistoryItem.result(mode: mode, raw: "", output: source, field: .body)
+        #expect(item.text == "101. Build failed\n104. Deploy passed\n\n1. A\n2. B")
+        #expect(item.html?.contains("<div>101. <strong>Build</strong> failed</div><div>104. Deploy passed</div>") == true)
+    }
+    for labels in ["3. C\n1. A\n2. B", "7. A\n7. B", "003. X\n002. Y"] {
+        let text = FormattedText(markdown: labels)
+        #expect(text.plain == labels && !text.html.contains("<ol"))
+    }
 }
 
 @Test func boldSpansStayPairedAcrossSeparators() {

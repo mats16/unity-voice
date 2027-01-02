@@ -98,7 +98,8 @@ extension AppPreferenceTests {
         #expect(run.canDeliverToConversation)
         run.requiresThread = true
         #expect(!run.canDeliverToConversation)
-        run.area = .conversation(AXUIElementCreateApplication(getpid()), .zero)
+        run.screenTarget = .conversation(AXUIElementCreateApplication(getpid()), nil)
+        #expect(run.area == nil)
         #expect(!run.canDeliverToConversation)
     }
 

@@ -11,26 +11,36 @@ struct FormattedText {
 
     init(markdown: String, spelling: Spelling = Spelling(dictionary: [:])) {
         var list: String?
-        var next = 1
         let lines = markdown.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+        let markers = lines.map { line in
+            line.prefixMatch(of: /(0|[1-9][0-9]{0,8})\.[ ]/).flatMap { Int($0.1) }
+        }
+        var listEnd = 0
+        var next = 1
+        var numbered = false
         for (index, line) in lines.enumerated() {
             if index > 0 { plain += "\n" }
-            let number = line.prefix { $0.isASCII && $0.isNumber }
-            let ordered = number.count <= 9 && line.dropFirst(number.count).hasPrefix(". ") ? Int(number) : nil
-            let kind = line.hasPrefix("- ") ? "ul" : ordered != nil ? "ol" : nil
+            if index >= listEnd, let start = markers[index] {
+                next = start
+                listEnd = markers[index...].firstIndex(of: nil) ?? lines.count
+                let rest = (index + 1)..<listEnd
+                // Rich editors can renumber arbitrary labels. Keep those blocks literal.
+                numbered = rest.allSatisfy { markers[$0] == 1 }
+                    || rest.allSatisfy { markers[$0] == start + $0 - index }
+            }
+            let kind = line.hasPrefix("- ") ? "ul" : index < listEnd && numbered ? "ol" : nil
             if list != kind {
                 if let list { html += "</\(list)>" }
                 if let kind {
-                    next = ordered ?? 1
-                    html += ordered.map { "<ol start=\"\($0)\">" } ?? "<\(kind)>"
+                    html += kind == "ol" ? "<ol start=\"\(next)\">" : "<ul>"
                 }
                 list = kind
             }
             let tag: String
             let prefix: Int
-            if ordered != nil {
+            if kind == "ol", let marker = markers[index] {
                 tag = "li"
-                prefix = number.count + 2
+                prefix = String(marker).count + 2
                 plain += "\(next). "
                 next += 1
             } else if kind == "ul" {
